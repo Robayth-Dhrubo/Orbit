@@ -82,6 +82,27 @@ export interface TutorRepository {
   findBookedSessions(
     tutorId: string
   ): Promise<TutorAppointment[]>;
+
+  /**
+   * Must, in one transaction holding the slot's row lock:
+   * cancel the slot, cancel its confirmed appointment if any,
+   * and queue the student's email.
+   */
+  cancelSlot(
+    tutorId: string,
+    slotId: string
+  ): Promise<'cancelled' | 'already_cancelled' | 'not_found' | 'started'>;
+
+  /**
+   * Must, in one transaction holding the slot's row lock,
+   * move an unbooked, not-yet-started slot.
+   */
+  rescheduleSlot(
+    tutorId: string,
+    slotId: string,
+    startTime: Date,
+    endTime: Date
+  ): Promise<AvailabilitySlot | 'not_found' | 'started' | 'booked' | 'overlap'>;
 }
 
 // Consistent service errors
@@ -106,6 +127,17 @@ function validateId(id: string): void {
       400,
       'INVALID_TUTOR_ID',
       'Invalid tutor identifier'
+    );
+  }
+}
+
+// Validate a slot identifier
+function validateSlotId(id: string): void {
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) {
+    throw new TutorServiceError(
+      400,
+      'INVALID_SLOT_ID',
+      'Invalid slot identifier'
     );
   }
 }
@@ -136,6 +168,58 @@ function parseDate(
   }
 
   return parsed;
+}
+
+// Validate a { startTime, endTime } body:
+// only those two fields, real dates with a timezone,
+// starting in the future and ending after the start.
+function parseSlotTimes(data: unknown) {
+  if (
+    typeof data !== 'object' ||
+    data === null ||
+    Array.isArray(data)
+  ) {
+    throw new TutorServiceError(
+      400,
+      'INVALID_REQUEST',
+      'A valid request body is required'
+    );
+  }
+
+  const body = data as Record<string, unknown>;
+  if (Object.keys(body).some(key => !['startTime', 'endTime'].includes(key))) {
+    throw new TutorServiceError(400, 'INVALID_REQUEST', 'Only startTime and endTime are accepted');
+  }
+
+  const startTime = parseDate(
+    body.startTime,
+    'startTime'
+  );
+
+  const endTime = parseDate(
+    body.endTime,
+    'endTime'
+  );
+
+  // Reject past slots
+  if (startTime.getTime() <= Date.now()) {
+    throw new TutorServiceError(
+      400,
+      'INVALID_START_TIME',
+      'Availability must start in the future'
+    );
+  }
+
+  // Validate interval
+  if (endTime <= startTime) {
+    throw new TutorServiceError(
+      400,
+      'INVALID_TIME_INTERVAL',
+      'End time must be after start time'
+    );
+  }
+
+  return { startTime, endTime };
 }
 
 // Create service with injected repository
@@ -222,51 +306,9 @@ export function createTutorService(
       );
     }
 
-    // Step 5: Validate request body
-    if (
-      typeof data !== 'object' ||
-      data === null ||
-      Array.isArray(data)
-    ) {
-      throw new TutorServiceError(
-        400,
-        'INVALID_REQUEST',
-        'A valid request body is required'
-      );
-    }
-
-    const body = data as Record<string, unknown>;
-    if (Object.keys(body).some(key => !['startTime', 'endTime'].includes(key))) {
-      throw new TutorServiceError(400, 'INVALID_REQUEST', 'Only startTime and endTime are accepted');
-    }
-
-    const startTime = parseDate(
-      body.startTime,
-      'startTime'
-    );
-
-    const endTime = parseDate(
-      body.endTime,
-      'endTime'
-    );
-
-    // Step 6: Reject past slots
-    if (startTime.getTime() <= Date.now()) {
-      throw new TutorServiceError(
-        400,
-        'INVALID_START_TIME',
-        'Availability must start in the future'
-      );
-    }
-
-    // Step 7: Validate interval
-    if (endTime <= startTime) {
-      throw new TutorServiceError(
-        400,
-        'INVALID_TIME_INTERVAL',
-        'End time must be after start time'
-      );
-    }
+    // Steps 5-7: Validate the body, reject past
+    // slots and check the interval
+    const { startTime, endTime } = parseSlotTimes(data);
 
     // Step 8: Atomically check overlaps
     // and create the availability slot
@@ -288,6 +330,129 @@ export function createTutorService(
 
     // Step 9: Return created slot
     return newSlot;
+  }
+
+  /**
+   * Shared first steps for changing an existing slot:
+   * the caller must be a tutor, the IDs must be valid,
+   * and the tutor profile must belong to the caller.
+   */
+  async function requireOwnTutorProfile(
+    user: AuthenticatedUser,
+    tutorId: string,
+    slotId: string
+  ) {
+    if (user.role !== 'tutor') {
+      throw new TutorServiceError(
+        403,
+        'FORBIDDEN',
+        'Only tutors can manage availability'
+      );
+    }
+
+    validateId(tutorId);
+    validateSlotId(slotId);
+
+    const tutor =
+      await repository.findTutorById(tutorId);
+
+    if (!tutor) {
+      throw new TutorServiceError(
+        404,
+        'TUTOR_NOT_FOUND',
+        'Tutor not found'
+      );
+    }
+
+    if (tutor.userId !== user.userId) {
+      throw new TutorServiceError(
+        403,
+        'FORBIDDEN',
+        'You can only manage your own availability'
+      );
+    }
+  }
+
+  /**
+   * DELETE /tutors/:tutorId/slots/:slotId
+   * Cancel one of the tutor's own slots. If a student
+   * booked it, their booking is cancelled and they are
+   * emailed. Cancelling twice is safe.
+   */
+  async function cancelSlot(
+    user: AuthenticatedUser,
+    tutorId: string,
+    slotId: string
+  ): Promise<void> {
+    await requireOwnTutorProfile(user, tutorId, slotId);
+
+    const result =
+      await repository.cancelSlot(tutorId, slotId);
+
+    if (result === 'not_found') {
+      throw new TutorServiceError(
+        404,
+        'SLOT_NOT_FOUND',
+        'Slot not found'
+      );
+    }
+
+    if (result === 'started') {
+      throw new TutorServiceError(
+        409,
+        'SLOT_STARTED',
+        'This slot has already started'
+      );
+    }
+  }
+
+  /**
+   * PATCH /tutors/:tutorId/slots/:slotId
+   * Move one of the tutor's own slots, only while
+   * nobody has booked it.
+   */
+  async function updateSlot(
+    user: AuthenticatedUser,
+    tutorId: string,
+    slotId: string,
+    data: unknown
+  ) {
+    await requireOwnTutorProfile(user, tutorId, slotId);
+
+    const { startTime, endTime } = parseSlotTimes(data);
+
+    const result = await repository.rescheduleSlot(
+      tutorId,
+      slotId,
+      startTime,
+      endTime
+    );
+
+    if (result === 'not_found') {
+      throw new TutorServiceError(404, 'SLOT_NOT_FOUND', 'Slot not found');
+    }
+
+    if (result === 'started') {
+      throw new TutorServiceError(409, 'SLOT_STARTED', 'This slot has already started');
+    }
+
+    if (result === 'booked') {
+      throw new TutorServiceError(
+        409,
+        'SLOT_BOOKED',
+        'This slot is already booked. Cancel it instead.'
+      );
+    }
+
+    if (result === 'overlap') {
+      throw new TutorServiceError(
+        409,
+        'SLOT_OVERLAP',
+        'Tutor already has overlapping availability'
+      );
+    }
+
+    return result;
   }
 
   /**
@@ -331,6 +496,8 @@ export function createTutorService(
     getAllTutors,
     getAvailableSlots,
     createAvailability,
-    getMyBookedSessions
+    getMyBookedSessions,
+    cancelSlot,
+    updateSlot
   };
 }
