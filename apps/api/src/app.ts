@@ -81,7 +81,7 @@ export function createOrbitApp(pool: Pool, jwtSecret: string) {
       response.type("html").send(`<!doctype html><html lang="en"><meta charset="utf-8">
         <meta name="viewport" content="width=device-width, initial-scale=1"><title>ORBIT API contract</title>
         <style>body{max-width:72rem;margin:2rem auto;padding:0 1rem;font:16px system-ui;line-height:1.5}pre{overflow:auto;background:#f3f5f8;padding:1.5rem;border-radius:.5rem;font-size:14px}</style>
-        <h1>ORBIT API contract</h1><p>Nine application operations for authentication, tutor availability and appointments.</p>
+        <h1>ORBIT API contract</h1><p>Eleven application operations for authentication, tutor availability and appointments.</p>
         <p><a href="/openapi.yaml">Download OpenAPI YAML</a>. This page works offline once the API is running.</p><pre>${escaped}</pre></html>`);
     } catch (error) { next(error); }
   });
