@@ -71,6 +71,7 @@ interface CapturedCalls {
   listedFor?: string;
   cancelledBy?: string;
   cancelledId?: string;
+  sessionsFor?: string;
 }
 
 // Mock authentication middleware.
@@ -172,6 +173,11 @@ async function withTestServer(
         startTime: body.startTime,
         endTime: body.endTime
       };
+    },
+
+    async getMyBookedSessions(user) {
+      calls.sessionsFor = user.userId;
+      return [];
     }
   };
 
@@ -546,5 +552,18 @@ test('Parser failures and malformed URL identifiers return structured client err
     const response = await fetch(base + '/tutors/%E0%A4%A/slots');
     assert.equal(response.status, 400);
     assert.equal((await response.json()).error.code, 'INVALID_ID');
+  });
+});
+
+test('GET /tutors/me/appointments uses the token identity and needs a login', async () => {
+  await withTestServer(async (base, calls) => {
+    const anonymous = await request(base, '/tutors/me/appointments');
+    assert.equal(anonymous.status, 401);
+
+    const result = await request(base, '/tutors/me/appointments', 'GET', undefined, 'tutor');
+    assert.equal(result.status, 200);
+    assert.deepEqual(result.body, []);
+    // "me" reached the booked-sessions handler, not the /:tutorId routes.
+    assert.equal(calls.sessionsFor, tutorUserId);
   });
 });
