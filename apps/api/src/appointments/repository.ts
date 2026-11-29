@@ -124,6 +124,27 @@ export async function findOwnedAppointment(
   return rows[0] as AppointmentRecord | undefined;
 }
 
+export type AppointmentWithSlot = AppointmentRecord & {
+  startsAt: Date;
+  endsAt: Date;
+  tutorDisplayName: string;
+};
+
+/** The student's own appointments, with the session time and tutor name (contract 0.3.0). */
+export async function listOwnedAppointmentsWithSlot(db: Pool | PoolClient, studentId: string) {
+  const { rows } = await db.query<AppointmentWithSlot>(
+    'SELECT a.id AS "appointmentId", a.slot_id AS "slotId", a.student_id AS "studentId", ' +
+      'a.topic, a.notes, a.status, s.starts_at AS "startsAt", s.ends_at AS "endsAt", ' +
+      't.display_name AS "tutorDisplayName" ' +
+      "FROM appointments a " +
+      "JOIN availability_slots s ON s.id = a.slot_id " +
+      "JOIN tutor_profiles t ON t.id = s.tutor_id " +
+      "WHERE a.student_id = $1 ORDER BY s.starts_at, a.id",
+    [studentId],
+  );
+  return rows;
+}
+
 export async function listOwnedAppointments(db: Pool | PoolClient, studentId: string) {
   const { rows } = await db.query<AppointmentRecord>(
     `SELECT ${appointmentColumns} FROM appointments WHERE student_id = $1 ORDER BY id`,
