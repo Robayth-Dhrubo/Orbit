@@ -43,8 +43,8 @@ export async function lockSlot(client: PoolClient, slotId: string) {
 }
 
 export async function readLockedSlot(client: PoolClient, slotId: string) {
-  const { rows } = await client.query<{ is_future: boolean; is_booked: boolean }>(
-    "SELECT starts_at > clock_timestamp() AS is_future, " +
+  const { rows } = await client.query<{ is_future: boolean; is_booked: boolean; is_cancelled: boolean }>(
+    "SELECT starts_at > clock_timestamp() AS is_future, cancelled_at IS NOT NULL AS is_cancelled, " +
       "EXISTS (SELECT 1 FROM appointments WHERE slot_id = $1 AND status = 'confirmed') AS is_booked " +
       "FROM availability_slots WHERE id = $1",
     [slotId],
