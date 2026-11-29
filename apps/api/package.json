@@ -22,8 +22,9 @@
     "test:contract": "tsx --test test/contract.test.ts",
     "validate:openapi": "tsx scripts/validate-openapi.ts",
     "test:team": "tsx --test test/core/*.test.ts",
-    "test:phase2": "npm run typecheck && npm run validate:openapi && npm run test:team && npm run test:auth && npm run test:contract && npm run test:database && npm run test:readiness && npm run test:booking && npm run test:integration && npm run test:race && npm run test:race",
-    "test": "npm run test:phase2"
+    "test:phase2": "npm run typecheck && npm run validate:openapi && npm run test:team && npm run test:auth && npm run test:contract && npm run test:database && npm run test:readiness && npm run test:booking && npm run test:integration && npm run test:tutor-slots && npm run test:race && npm run test:race",
+    "test": "npm run test:phase2",
+    "test:tutor-slots": "tsx --test test/tutor-slots.test.ts"
   },
   "dependencies": {
     "bcryptjs": "^3.0.3",
