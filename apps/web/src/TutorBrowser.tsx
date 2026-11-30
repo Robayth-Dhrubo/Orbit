@@ -1,9 +1,5 @@
 
-import {
-  useEffect,
-  useState,
-  type FormEvent
-} from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 
 import {
   getTutors,
@@ -16,7 +12,6 @@ import {
 } from './api';
 
 import { formatDay, formatTimeRange } from './format';
-
 import SlotTimetable from './SlotTimetable';
 
 interface Props {
@@ -31,11 +26,16 @@ interface BookingAttempt {
   key: string;
 }
 
+function errorMessage(error: unknown): string {
+  return error instanceof Error
+    ? error.message
+    : 'An unexpected error occurred.';
+}
+
 export default function TutorBrowser({
   session,
   onViewAppointments
 }: Props) {
-
   const [tutors, setTutors] = useState<Tutor[]>([]);
   const [slots, setSlots] = useState<Slot[]>([]);
 
@@ -60,40 +60,27 @@ export default function TutorBrowser({
   const [pendingAttempt, setPendingAttempt] =
     useState<BookingAttempt | null>(null);
 
-  // STEP 1: Fetch real tutors from PostgreSQL
+  // Load tutors from the real backend.
   useEffect(() => {
     let active = true;
 
-    async function loadTutors() {
-      try {
-        const data = await getTutors();
-
-        if (active) {
-          setTutors(data);
-        }
-      } catch (err) {
-        if (active) {
-          setError(
-            err instanceof Error
-              ? err.message
-              : 'Unable to load tutors.'
-          );
-        }
-      } finally {
-        if (active) {
-          setLoading(false);
-        }
-      }
-    }
-
-    void loadTutors();
+    getTutors()
+      .then(data => {
+        if (active) setTutors(data);
+      })
+      .catch(err => {
+        if (active) setError(errorMessage(err));
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
 
     return () => {
       active = false;
     };
   }, []);
 
-  // STEP 2: Load tutor's available slots
+  // Load slots for the selected tutor.
   async function viewSlots(tutor: Tutor) {
     setSelectedTutor(tutor);
     setSelectedSlot(null);
@@ -103,27 +90,21 @@ export default function TutorBrowser({
     setBookingError('');
     setBookingSuccess('');
     setPendingAttempt(null);
-
     setLoadingSlots(true);
 
     try {
       const data = await getTutorSlots(tutor.id);
       setSlots(data);
     } catch (err) {
-      setSlotError(
-        err instanceof Error
-          ? err.message
-          : 'Unable to retrieve available slots.'
-      );
+      setSlotError(errorMessage(err));
     } finally {
       setLoadingSlots(false);
     }
   }
 
-  // STEP 3: Select a slot
+  // Select an available slot.
   function selectSlot(slot: Slot) {
     setSelectedSlot(slot);
-
     setTopic('');
     setNotes('');
 
@@ -132,25 +113,20 @@ export default function TutorBrowser({
     setPendingAttempt(null);
   }
 
-  // STEP 4: Book the appointment
+  // Book the selected slot.
   async function handleBooking(
     event: FormEvent<HTMLFormElement>
   ) {
     event.preventDefault();
 
-    if (!selectedSlot || booking) {
-      return;
-    }
+    if (!selectedSlot || booking) return;
 
     setBookingError('');
     setBookingSuccess('');
 
     const cleanTopic = topic.trim();
 
-    if (
-      cleanTopic.length === 0 ||
-      cleanTopic.length > 200
-    ) {
+    if (!cleanTopic || cleanTopic.length > 200) {
       setBookingError(
         'Topic must contain 1 to 200 characters.'
       );
@@ -164,8 +140,8 @@ export default function TutorBrowser({
       return;
     }
 
-    // Reuse the same idempotency key when retrying
-    // an identical request after a network error.
+    // Reuse the key when retrying an identical request.
+    // This prevents duplicate bookings from request retries.
     const attempt: BookingAttempt =
       pendingAttempt &&
       pendingAttempt.slotId === selectedSlot.id &&
@@ -191,61 +167,44 @@ export default function TutorBrowser({
         attempt.key
       );
 
-      // Booking completed successfully
       setBookingSuccess(
         `Session booked. Reference ${result.appointmentId.slice(0, 8)}.`
       );
 
       setSelectedSlot(null);
       setPendingAttempt(null);
-
       setTopic('');
       setNotes('');
 
-      // Refresh real available slots
       if (selectedTutor) {
         try {
           const updated = await getTutorSlots(
             selectedTutor.id
           );
-
           setSlots(updated);
         } catch {
           setSlotError(
-            'Booking succeeded, but the slot list could not be refreshed.'
+            'Booking succeeded, but slots could not be refreshed.'
           );
         }
       }
-
     } catch (err) {
-
-      setBookingError(
-        err instanceof Error
-          ? err.message
-          : 'Appointment booking failed.'
-      );
+      setBookingError(errorMessage(err));
 
       if (err instanceof ApiError) {
-
-        // A definite rejection is not an uncertain
-        // request. Clear the pending retry key.
-        if (
-          [400, 401, 403, 404, 409].includes(err.status)
-        ) {
+        // Definite server rejections should not reuse
+        // the same idempotency key on a new attempt.
+        if ([400, 401, 403, 404, 409].includes(err.status)) {
           setPendingAttempt(null);
         }
 
-        // Slot unavailable
         if (err.status === 409 && selectedTutor) {
           setSelectedSlot(null);
 
           try {
-            const updated = await getTutorSlots(
-              selectedTutor.id
+            setSlots(
+              await getTutorSlots(selectedTutor.id)
             );
-
-            setSlots(updated);
-
           } catch {
             setSlotError(
               'Could not refresh available slots.'
@@ -253,7 +212,6 @@ export default function TutorBrowser({
           }
         }
       }
-
     } finally {
       setBooking(false);
     }
@@ -261,13 +219,13 @@ export default function TutorBrowser({
 
   return (
     <section className="tutor-browser">
-
       <header className="page-head">
         <h1>Find a tutor</h1>
-        <p>Choose a tutor, then pick one of their open slots.</p>
+        <p>
+          Choose a tutor, then pick one of their open slots.
+        </p>
       </header>
 
-      {/* Tutor loading errors */}
       {error && (
         <p className="notice notice-error" role="alert">
           {error}
@@ -275,7 +233,7 @@ export default function TutorBrowser({
       )}
 
       <div className="split split-rail">
-
+        {/* TUTOR LIST */}
         <div className="panel">
           <h2>Tutors</h2>
 
@@ -283,16 +241,12 @@ export default function TutorBrowser({
             <p className="muted">Loading tutors...</p>
           )}
 
-          {/* Empty tutor list */}
-          {!loading &&
-            !error &&
-            tutors.length === 0 && (
-              <p className="muted">
-                No tutors have joined yet. Check back soon.
-              </p>
-            )}
+          {!loading && !error && tutors.length === 0 && (
+            <p className="muted">
+              No tutors have joined yet.
+            </p>
+          )}
 
-          {/* Display actual tutor profiles */}
           <ul className="tutor-list">
             {tutors.map(tutor => (
               <li key={tutor.id}>
@@ -303,12 +257,20 @@ export default function TutorBrowser({
                       ? 'tutor-row active'
                       : 'tutor-row'
                   }
-                  aria-pressed={selectedTutor?.id === tutor.id}
+                  aria-pressed={
+                    selectedTutor?.id === tutor.id
+                  }
                   disabled={loadingSlots || booking}
-                  onClick={() => viewSlots(tutor)}
+                  onClick={() => void viewSlots(tutor)}
                 >
-                  <span className="avatar" aria-hidden="true">
-                    {tutor.displayName.trim().charAt(0).toUpperCase()}
+                  <span
+                    className="avatar"
+                    aria-hidden="true"
+                  >
+                    {tutor.displayName
+                      .trim()
+                      .charAt(0)
+                      .toUpperCase()}
                   </span>
 
                   <span className="tutor-text">
@@ -328,18 +290,17 @@ export default function TutorBrowser({
           </ul>
         </div>
 
+        {/* AVAILABLE SLOTS */}
         <div className="panel">
-
           {!selectedTutor && (
             <div className="empty">
               <h2>Open slots</h2>
               <p className="muted">
-                Select a tutor to see when they are free.
+                Select a tutor to see their availability.
               </p>
             </div>
           )}
 
-          {/* Available appointment slots */}
           {selectedTutor && (
             <>
               <h2>
@@ -347,11 +308,16 @@ export default function TutorBrowser({
               </h2>
 
               {loadingSlots && (
-                <p className="muted">Loading open slots...</p>
+                <p className="muted">
+                  Loading open slots...
+                </p>
               )}
 
               {slotError && (
-                <p className="notice notice-error" role="alert">
+                <p
+                  className="notice notice-error"
+                  role="alert"
+                >
                   {slotError}
                 </p>
               )}
@@ -360,12 +326,10 @@ export default function TutorBrowser({
                 !slotError &&
                 slots.length === 0 && (
                   <p className="muted">
-                    {selectedTutor.displayName} has no open
-                    slots right now.
+                    No open slots are available.
                   </p>
                 )}
 
-              {/* Display slots as a timetable */}
               <SlotTimetable
                 slots={slots}
                 selectedId={selectedSlot?.id ?? null}
@@ -375,29 +339,26 @@ export default function TutorBrowser({
             </>
           )}
 
-          {/* Student booking form */}
+          {/* BOOKING FORM */}
           {selectedSlot && (
-
             <div className="booking-form">
-
               <h3>
                 Book {formatDay(selectedSlot.startTime)},{' '}
                 {formatTimeRange(selectedSlot)}
               </h3>
 
               <form onSubmit={handleBooking}>
-
                 <div className="field">
                   <label htmlFor="booking-topic">
-                    What do you want to work on?
+                    Session topic
                   </label>
 
                   <input
                     id="booking-topic"
                     type="text"
-                    placeholder="Integration by parts"
                     value={topic}
                     maxLength={200}
+                    placeholder="Integration by parts"
                     onChange={event =>
                       setTopic(event.target.value)
                     }
@@ -407,51 +368,57 @@ export default function TutorBrowser({
 
                 <div className="field">
                   <label htmlFor="booking-notes">
-                    Notes for the tutor (optional)
+                    Notes (optional)
                   </label>
 
                   <textarea
                     id="booking-notes"
-                    placeholder="Anything the tutor should know before the session"
                     value={notes}
                     maxLength={4000}
                     rows={3}
                     onChange={event =>
                       setNotes(event.target.value)
                     }
+                    placeholder="What should the tutor know?"
                   />
                 </div>
 
                 {bookingError && (
-                  <p className="notice notice-error" role="alert">
+                  <p
+                    className="notice notice-error"
+                    role="alert"
+                  >
                     {bookingError}
                   </p>
                 )}
 
                 <button
-                  type="submit"
                   className="button-primary"
+                  type="submit"
                   disabled={booking}
                 >
-                  {booking
-                    ? 'Booking...'
-                    : 'Book session'}
+                  {booking ? 'Booking...' : 'Book session'}
                 </button>
-
               </form>
-
             </div>
           )}
 
-          {/* Booking confirmation */}
+          {/* BOOKING SUCCESS AND EMAIL MESSAGE */}
           {bookingSuccess && (
-            <div className="notice notice-success" role="status">
-              <span>{bookingSuccess}</span>
+            <div
+              className="notice notice-success"
+              role="status"
+            >
+              <p>{bookingSuccess}</p>
+
+              <p>
+                A confirmation email is on its way.
+              </p>
 
               {onViewAppointments && (
                 <button
-                  type="button"
                   className="button-link"
+                  type="button"
                   onClick={onViewAppointments}
                 >
                   View my appointments
@@ -460,13 +427,14 @@ export default function TutorBrowser({
             </div>
           )}
 
-          {/* Booking errors outside the form */}
           {!selectedSlot && bookingError && (
-            <p className="notice notice-error" role="alert">
+            <p
+              className="notice notice-error"
+              role="alert"
+            >
               {bookingError}
             </p>
           )}
-
         </div>
       </div>
     </section>

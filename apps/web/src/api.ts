@@ -12,6 +12,7 @@ export interface User {
   id: string;
   email: string;
   role: Role;
+  tutorProfileId?: string;
 }
 
 export interface AuthSession {
@@ -46,6 +47,12 @@ export interface Appointment {
   topic: string;
   notes?: string;
   status: string;
+
+  // Phase 3 fields
+  startTime?: string;
+  endTime?: string;
+  tutorDisplayName?: string;
+  studentEmail?: string;
 }
 
 // BOOKING RECEIPT
@@ -76,8 +83,6 @@ export class ApiError extends Error {
 }
 
 // GENERAL API REQUEST FUNCTION
-// React /api requests are forwarded to
-// the Express backend through the Vite proxy.
 
 async function request<T>(
   path: string,
@@ -88,7 +93,6 @@ async function request<T>(
     idempotencyKey?: string;
   } = {}
 ): Promise<T> {
-
   const headers: Record<string, string> = {};
 
   if (options.body !== undefined) {
@@ -100,8 +104,7 @@ async function request<T>(
   }
 
   if (options.idempotencyKey) {
-    headers['Idempotency-Key'] =
-      options.idempotencyKey;
+    headers['Idempotency-Key'] = options.idempotencyKey;
   }
 
   let response: Response;
@@ -123,16 +126,13 @@ async function request<T>(
     );
   }
 
-  // Handle successful responses without content
   if (response.status === 204) {
     return undefined as T;
   }
 
   const text = await response.text();
 
-  
-let data: unknown;
-
+  let data: unknown;
 
   try {
     data = text ? JSON.parse(text) : null;
@@ -144,36 +144,39 @@ let data: unknown;
     );
   }
 
-  // Handle API errors
+  if (!response.ok) {
+    let code = 'API_ERROR';
+    let message = `Request failed (${response.status})`;
 
-if (!response.ok) {
-  let code = 'API_ERROR';
-  let message = `Request failed (${response.status})`;
-
-  if (
-    data !== null &&
-    typeof data === 'object' &&
-    'error' in data
-  ) {
-    const error = data.error;
-
-    if (error !== null && typeof error === 'object') {
-      if ('code' in error && typeof error.code === 'string') {
-        code = error.code;
-      }
+    if (
+      data !== null &&
+      typeof data === 'object' &&
+      'error' in data
+    ) {
+      const error = data.error;
 
       if (
-        'message' in error &&
-        typeof error.message === 'string'
+        error !== null &&
+        typeof error === 'object'
       ) {
-        message = error.message;
+        if (
+          'code' in error &&
+          typeof error.code === 'string'
+        ) {
+          code = error.code;
+        }
+
+        if (
+          'message' in error &&
+          typeof error.message === 'string'
+        ) {
+          message = error.message;
+        }
       }
     }
+
+    throw new ApiError(response.status, code, message);
   }
-
-  throw new ApiError(response.status, code, message);
-}
-
 
   return data as T;
 }
@@ -181,8 +184,6 @@ if (!response.ok) {
 // ==========================================
 // AUTHENTICATION
 // ==========================================
-
-// LOGIN
 
 export function login(
   email: string,
@@ -197,8 +198,6 @@ export function login(
   });
 }
 
-// REGISTER STUDENT
-
 export function registerStudent(
   email: string,
   password: string
@@ -212,8 +211,6 @@ export function registerStudent(
     }
   });
 }
-
-// REGISTER TUTOR
 
 export function registerTutor(
   email: string,
@@ -232,16 +229,12 @@ export function registerTutor(
 }
 
 // ==========================================
-// TUTOR ENDPOINTS
+// EXISTING TUTOR ENDPOINTS
 // ==========================================
-
-// GET ALL TUTORS
 
 export function getTutors() {
   return request<Tutor[]>('/tutors');
 }
-
-// GET AVAILABLE TUTOR SLOTS
 
 export function getTutorSlots(
   tutorId: string
@@ -250,8 +243,6 @@ export function getTutorSlots(
     `/tutors/${encodeURIComponent(tutorId)}/slots`
   );
 }
-
-// CREATE TUTOR AVAILABILITY
 
 export function createTutorSlot(
   tutorId: string,
@@ -273,10 +264,8 @@ export function createTutorSlot(
 }
 
 // ==========================================
-// APPOINTMENT ENDPOINTS
+// EXISTING APPOINTMENT ENDPOINTS
 // ==========================================
-
-// BOOK AN APPOINTMENT
 
 export function bookAppointment(
   slotId: string,
@@ -300,8 +289,6 @@ export function bookAppointment(
   );
 }
 
-// GET MY APPOINTMENTS
-
 export function getMyAppointments(
   token: string
 ) {
@@ -313,8 +300,6 @@ export function getMyAppointments(
   );
 }
 
-// CANCEL AN APPOINTMENT
-
 export function cancelAppointment(
   appointmentId: string,
   token: string
@@ -324,6 +309,60 @@ export function cancelAppointment(
     {
       method: 'DELETE',
       token
+    }
+  );
+}
+
+// ==========================================
+// PHASE 3 — NEW TUTOR MANAGEMENT ENDPOINTS
+// ==========================================
+
+// 1. List appointments booked with the tutor
+
+export function listMyTutorAppointments(
+  token: string
+) {
+  return request<Appointment[]>(
+    '/tutors/me/appointments',
+    {
+      token
+    }
+  );
+}
+
+// 2. Cancel a tutor availability slot
+
+export function cancelSlot(
+  token: string,
+  tutorId: string,
+  slotId: string
+) {
+  return request<void>(
+    `/tutors/${encodeURIComponent(tutorId)}/slots/${encodeURIComponent(slotId)}`,
+    {
+      method: 'DELETE',
+      token
+    }
+  );
+}
+
+// 3. Edit an existing tutor availability slot
+
+export function updateSlot(
+  token: string,
+  tutorId: string,
+  slotId: string,
+  updates: {
+    startTime: string;
+    endTime: string;
+  }
+) {
+  return request<Slot>(
+    `/tutors/${encodeURIComponent(tutorId)}/slots/${encodeURIComponent(slotId)}`,
+    {
+      method: 'PATCH',
+      token,
+      body: updates
     }
   );
 }
