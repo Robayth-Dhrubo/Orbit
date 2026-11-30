@@ -70,8 +70,21 @@ async function writeDemo(
       "OR response_body ->> 'slotId' = ANY($2::text[])",
       [studentIds, [...DEMO_IDS.slots]],
     );
+    const appointmentScope = [studentIds, [...DEMO_IDS.slots]];
+    const { rows: [outbox] } = await client.query<{ exists: boolean }>(
+      "SELECT to_regclass('notification_outbox') IS NOT NULL AS exists",
+    );
+    if (outbox.exists) {
+      const { rows: appointments } = await client.query<{ id: string }>(
+        "SELECT id FROM appointments WHERE student_id = ANY($1::uuid[]) OR slot_id = ANY($2::uuid[]) " +
+        "ORDER BY id FOR UPDATE",
+        appointmentScope,
+      );
+      await client.query("DELETE FROM notification_outbox WHERE appointment_id = ANY($1::uuid[])",
+        [appointments.map(({ id }) => id)]);
+    }
     await client.query("DELETE FROM appointments WHERE student_id = ANY($1::uuid[]) OR slot_id = ANY($2::uuid[])",
-      [studentIds, [...DEMO_IDS.slots]]);
+      appointmentScope);
     await client.query("DELETE FROM availability_slots WHERE id = ANY($1::uuid[])", [[...DEMO_IDS.slots]]);
   }
 

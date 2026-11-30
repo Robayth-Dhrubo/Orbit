@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import type { Pool } from "pg";
 
+import { enqueueNotification } from "../notifications/outbox.js";
 import {
   type BookingRequest,
   cancelOwnedAppointment,
@@ -63,11 +64,12 @@ export async function bookAppointment(
       if (!slot.is_future) {
         throw new AppointmentError(409, "SLOT_IN_PAST", "This appointment slot has already started.");
       }
-      if (slot.is_booked) {
+      if (slot.is_booked || slot.is_cancelled) {
         throw slotAlreadyBooked();
       }
 
       const body = await insertBooking(client, studentId, booking);
+      await enqueueNotification(client, { kind: "booking_confirmed", appointmentId: body.appointmentId });
       const response = { status: 201 as const, body };
       await saveBookingResponse(client, studentId, idempotencyKey, fingerprint, response);
       return response;
@@ -86,6 +88,8 @@ export async function cancelAppointment(pool: Pool, authenticatedStudentId: stri
     if (!slotId || !await lockSlot(client, slotId)) {
       throw new AppointmentError(404, "APPOINTMENT_NOT_FOUND", "This appointment does not exist.");
     }
-    await cancelOwnedAppointment(client, authenticatedStudentId, appointmentId);
+    if (await cancelOwnedAppointment(client, authenticatedStudentId, appointmentId)) {
+      await enqueueNotification(client, { kind: "booking_cancelled", appointmentId });
+    }
   });
 }
