@@ -25,10 +25,10 @@ If you want the existing Student A/B/Tutor fixture, set a demo password in **you
 
 ```sh
 export DEMO_PASSWORD='YOUR_PRIVATE_LOCAL_DEMO_PASSWORD'
-docker compose run --rm -e DEMO_PASSWORD api node --import tsx scripts/db-seed.ts
+docker compose run --rm -e NODE_ENV=development -e DEMO_PASSWORD api node --import tsx scripts/db-seed.ts
 ```
 
-This adds demo data without resetting existing bookings. The restart test below uses new randomly named accounts and does not depend on the seed.
+The development setting applies only to this one-off local seed process; `db-seed.ts` intentionally refuses production mode. The running API and worker keep their configured mode. This adds demo data without resetting existing bookings. The restart test below uses new randomly named accounts and does not depend on the seed.
 
 ## Verify real appointment persistence through both restarts
 

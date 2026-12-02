@@ -1,0 +1,396 @@
+{
+  "recorded_on": "2026-12-02",
+  "record_type": "Observed checks for identified revisions; not a claim about a later merged final release.",
+  "repository": "https://github.com/Robayth-Dhrubo/Orbit",
+  "task23": {
+    "base_sha": "3396cb32bc48bc74f7cbdd1dc4322808dd526a78",
+    "head_sha": "2ac7311e88de89fdbdbd27527ec4ed2980bd1257",
+    "pr": "https://github.com/Robayth-Dhrubo/Orbit/pull/32",
+    "pr_state_at_check": "open",
+    "merged_at_check": false
+  },
+  "github_actions": {
+    "run_id": 46911714668,
+    "url": "https://github.com/Robayth-Dhrubo/Orbit/actions/runs/46911714668",
+    "jobs": [
+      {
+        "id": 143568636622,
+        "name": "phase2",
+        "status": "completed",
+        "conclusion": "success",
+        "run_id": 46911714668,
+        "logs_url": null,
+        "steps": [
+          {
+            "name": "Set up job",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 1
+          },
+          {
+            "name": "Initialize containers",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 2
+          },
+          {
+            "name": "Check out repository",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 3
+          },
+          {
+            "name": "Set up Node.js",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 4
+          },
+          {
+            "name": "Install locked dependencies",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 5
+          },
+          {
+            "name": "Run the complete Phase 2 test suite (including two booking races)",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 6
+          },
+          {
+            "name": "Post Set up Node.js",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 10
+          },
+          {
+            "name": "Post Check out repository",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 11
+          },
+          {
+            "name": "Stop containers",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 12
+          },
+          {
+            "name": "Complete job",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 13
+          }
+        ]
+      },
+      {
+        "id": 143568637545,
+        "name": "compose-smoke",
+        "status": "completed",
+        "conclusion": "success",
+        "run_id": 46911714668,
+        "logs_url": null,
+        "steps": [
+          {
+            "name": "Set up job",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 1
+          },
+          {
+            "name": "Check out repository",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 2
+          },
+          {
+            "name": "Set up Node.js",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 3
+          },
+          {
+            "name": "Build and start PostgreSQL, API and Mailpit",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 4
+          },
+          {
+            "name": "Check the Mailpit web inbox",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 5
+          },
+          {
+            "name": "Check readiness, booking persistence and both container restarts",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 6
+          },
+          {
+            "name": "Show service logs if a smoke check fails",
+            "status": "completed",
+            "conclusion": "skipped",
+            "number": 7
+          },
+          {
+            "name": "Stop containers without deleting persistent volumes",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 8
+          },
+          {
+            "name": "Post Set up Node.js",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 15
+          },
+          {
+            "name": "Post Check out repository",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 16
+          },
+          {
+            "name": "Complete job",
+            "status": "completed",
+            "conclusion": "success",
+            "number": 17
+          }
+        ]
+      }
+    ],
+    "suite_counts": [
+      38,
+      9,
+      1,
+      17,
+      2,
+      7,
+      1
+    ],
+    "total_tests": 75,
+    "test_summary": [
+      "2026-12-02T15:12:44.8547851Z OpenAPI 0.2.0 validated: 10 operations (8 application + health + readiness).",
+      "2026-12-02T15:12:45.7019999Z # tests 38",
+      "2026-12-02T15:12:45.7020357Z # pass 38",
+      "2026-12-02T15:12:45.7020542Z # fail 0",
+      "2026-12-02T15:12:45.7020939Z # skipped 0",
+      "2026-12-02T15:12:47.7939981Z # tests 9",
+      "2026-12-02T15:12:47.7940977Z # pass 9",
+      "2026-12-02T15:12:47.7941484Z # fail 0",
+      "2026-12-02T15:12:47.7943587Z # skipped 0",
+      "2026-12-02T15:12:52.3266302Z # tests 1",
+      "2026-12-02T15:12:52.3267796Z # pass 1",
+      "2026-12-02T15:12:52.3268314Z # fail 0",
+      "2026-12-02T15:12:52.3269454Z # skipped 0",
+      "2026-12-02T15:13:02.6829001Z # tests 17",
+      "2026-12-02T15:13:02.6829859Z # pass 17",
+      "2026-12-02T15:13:02.6830441Z # fail 0",
+      "2026-12-02T15:13:02.6831641Z # skipped 0",
+      "2026-12-02T15:13:03.7792626Z # tests 2",
+      "2026-12-02T15:13:03.7793668Z # pass 2",
+      "2026-12-02T15:13:03.7794238Z # fail 0",
+      "2026-12-02T15:13:03.7795337Z # skipped 0",
+      "2026-12-02T15:13:04.7018462Z # tests 7",
+      "2026-12-02T15:13:04.7019299Z # pass 7",
+      "2026-12-02T15:13:04.7019803Z # fail 0",
+      "2026-12-02T15:13:04.7020833Z # skipped 0",
+      "2026-12-02T15:13:11.3602279Z # tests 1",
+      "2026-12-02T15:13:11.3613234Z # pass 1",
+      "2026-12-02T15:13:11.3613652Z # fail 0",
+      "2026-12-02T15:13:11.3614342Z # skipped 0",
+      "2026-12-02T15:13:12.0965520Z Booking race (20 requests): 1 HTTP 201, 19 HTTP 409, 0 other HTTP responses, 0 transport errors, 1 confirmed PostgreSQL rows",
+      "2026-12-02T15:13:12.0971409Z PASS: the winning response matches the confirmed PostgreSQL appointment",
+      "2026-12-02T15:13:12.8052981Z Booking race (20 requests): 1 HTTP 201, 19 HTTP 409, 0 other HTTP responses, 0 transport errors, 1 confirmed PostgreSQL rows",
+      "2026-12-02T15:13:12.8059818Z PASS: the winning response matches the confirmed PostgreSQL appointment"
+    ],
+    "compose_summary": [
+      "2026-12-02T15:13:03.0470477Z PASS: API is database-ready after startup",
+      "2026-12-02T15:13:04.9133318Z PASS: appointment and idempotency survive API container restart",
+      "2026-12-02T15:13:06.2345228Z PASS: appointment and idempotency survive PostgreSQL container restart",
+      "2026-12-02T15:13:06.2346128Z PASS: Member 2 Compose/readiness/persistence smoke check"
+    ]
+  },
+  "assistant_native_validation": {
+    "recorded_during": "Task #23 preparation; re-read December 2, 2026",
+    "runtime": {
+      "node": "22.23.5",
+      "postgresql": "17.7",
+      "mailpit": "1.34.1",
+      "docker_containers": false
+    },
+    "command_note": "TypeScript test/source targets were run with node --import tsx because the assistant environment did not support the tsx CLI's Unix socket. The repository's normal scripts were unchanged. CI subsequently used npm run test:phase2.",
+    "task23": {
+      "suite_counts": [
+        38,
+        9,
+        1,
+        17,
+        2,
+        7,
+        1
+      ],
+      "total_tests": 75,
+      "test_summary_lines": [
+        "# tests 38",
+        "# pass 38",
+        "# fail 0",
+        "# skipped 0",
+        "# tests 9",
+        "# pass 9",
+        "# fail 0",
+        "# skipped 0",
+        "# tests 1",
+        "# pass 1",
+        "# fail 0",
+        "# skipped 0",
+        "# tests 17",
+        "# pass 17",
+        "# fail 0",
+        "# skipped 0",
+        "# tests 2",
+        "# pass 2",
+        "# fail 0",
+        "# skipped 0",
+        "# tests 7",
+        "# pass 7",
+        "# fail 0",
+        "# skipped 0",
+        "# tests 1",
+        "# pass 1",
+        "# fail 0",
+        "# skipped 0"
+      ],
+      "race_result_lines": [
+        "Booking race (20 requests): 1 HTTP 201, 19 HTTP 409, 0 other HTTP responses, 0 transport errors, 1 confirmed PostgreSQL rows",
+        "PASS: the winning response matches the confirmed PostgreSQL appointment",
+        "Booking race (20 requests): 1 HTTP 201, 19 HTTP 409, 0 other HTTP responses, 0 transport errors, 1 confirmed PostgreSQL rows",
+        "PASS: the winning response matches the confirmed PostgreSQL appointment"
+      ]
+    },
+    "combined_source_heads": [
+      {
+        "pr": 27,
+        "sha": "8df913e5490ae95f962a4012fd2348e725d3b26b"
+      },
+      {
+        "pr": 28,
+        "sha": "da8cbd2856ce29458adb0df7c666114af42cfbc2"
+      },
+      {
+        "pr": 31,
+        "sha": "1c14e8ce931521bd75f1036a530734a0e192c9eb"
+      }
+    ],
+    "combined": {
+      "suite_counts": [
+        46,
+        9,
+        1,
+        17,
+        2,
+        7,
+        5,
+        8,
+        1
+      ],
+      "total_tests": 96,
+      "test_summary_lines": [
+        "# tests 46",
+        "# pass 46",
+        "# fail 0",
+        "# skipped 0",
+        "# tests 9",
+        "# pass 9",
+        "# fail 0",
+        "# skipped 0",
+        "# tests 1",
+        "# pass 1",
+        "# fail 0",
+        "# skipped 0",
+        "# tests 17",
+        "# pass 17",
+        "# fail 0",
+        "# skipped 0",
+        "# tests 2",
+        "# pass 2",
+        "# fail 0",
+        "# skipped 0",
+        "# tests 7",
+        "# pass 7",
+        "# fail 0",
+        "# skipped 0",
+        "# tests 5",
+        "# pass 5",
+        "# fail 0",
+        "# skipped 0",
+        "# tests 8",
+        "# pass 8",
+        "# fail 0",
+        "# skipped 0",
+        "# tests 1",
+        "# pass 1",
+        "# fail 0",
+        "# skipped 0"
+      ],
+      "race_result_lines": [
+        "Booking race (20 requests): 1 HTTP 201, 19 HTTP 409, 0 other HTTP responses, 0 transport errors, 1 confirmed PostgreSQL rows",
+        "PASS: the winning response matches the confirmed appointment and one email to the winner",
+        "Booking race (20 requests): 1 HTTP 201, 19 HTTP 409, 0 other HTTP responses, 0 transport errors, 1 confirmed PostgreSQL rows",
+        "PASS: the winning response matches the confirmed appointment and one email to the winner"
+      ]
+    },
+    "typecheck_and_openapi": "Passed separately in both checkouts; not included in test counts.",
+    "native_smtp": {
+      "runtime": "Native processes; no Docker containers or Docker daemon",
+      "nodeVersion": "v22.23.5",
+      "mailpitVersion": "v1.34.1",
+      "mode": "production",
+      "checks": [
+        {
+          "name": "Production API starts with migration 003; Mailpit inbox responds",
+          "result": "PASS"
+        },
+        {
+          "name": "Real SMTP booking confirmation reaches Mailpit with correct recipient and subject",
+          "result": "PASS"
+        },
+        {
+          "name": "SMTP outage: booking returns 201; worker stays running; pending retry recorded",
+          "result": "PASS",
+          "attempts": 1,
+          "lastError": "ESOCKET"
+        },
+        {
+          "name": "SMTP recovery: scheduled retry changes outbox row to sent and delivers email",
+          "result": "PASS"
+        },
+        {
+          "name": "Identical idempotent replay returns original appointment without another outbox row",
+          "result": "PASS"
+        },
+        {
+          "name": "Tutor cancellation permits republishing the same time and sends one cancellation email",
+          "result": "PASS"
+        },
+        {
+          "name": "PostgreSQL outage: API stays alive; health returns 200 and readiness returns 503",
+          "result": "PASS"
+        },
+        {
+          "name": "PostgreSQL process restart preserves appointments, idempotency and all outbox rows",
+          "result": "PASS"
+        }
+      ],
+      "result": "PASS",
+      "postgresVersion": "17.7"
+    }
+  },
+  "limitations": [
+    "The combined backend checkout included temporary merge resolutions and was not published as Member 2 application code.",
+    "The successful Compose CI job starts db, api and mailpit; it does not start or prove the email worker container.",
+    "The final merged frontend/backend/worker revision and final tag still require team verification.",
+    "Assistant-run native checks and GitHub Actions results are not claimed as tests Azmain personally ran on his Mac."
+  ]
+}
