@@ -64,6 +64,7 @@ export async function bookAppointment(
       if (!slot.is_future) {
         throw new AppointmentError(409, "SLOT_IN_PAST", "This appointment slot has already started.");
       }
+      // A slot the tutor cancelled is no longer available, exactly like a booked one.
       if (slot.is_booked || slot.is_cancelled) {
         throw slotAlreadyBooked();
       }
