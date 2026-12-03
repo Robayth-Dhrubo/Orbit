@@ -78,29 +78,54 @@ test("real PostgreSQL migration, repositories, and transactions", { timeout: 900
     return { startsAt, endsAt: new Date(startsAt.getTime() + 1800000) };
   }
 
+  // Recreate the old schema only inside this isolated test fixture, so the real
+  // migration runner can prove that an existing Phase 2 database upgrades safely.
+  async function reconstructPhase2Schema() {
+    await inTransaction(pool, async client => {
+      await client.query("DROP TABLE notification_outbox");
+      await client.query(`
+        ALTER TABLE availability_slots
+          DROP CONSTRAINT availability_slots_no_overlap,
+          DROP COLUMN cancelled_at,
+          ADD CONSTRAINT availability_slots_no_overlap EXCLUDE USING gist (
+            tutor_id WITH =,
+            tstzrange(starts_at, ends_at, '[)') WITH &&
+          )
+      `);
+      await client.query("DELETE FROM schema_migrations WHERE version = 3");
+    });
+  }
+
   await t.test("initializes an empty schema and safely repeats migration", async () => {
-    assert.deepEqual(fixture.applied, ["001_initial.sql", "002_booking_payload_bounds.sql"]);
+    assert.deepEqual(fixture.applied, [
+      "001_initial.sql", "002_booking_payload_bounds.sql", "003_phase3_notifications.sql",
+    ]);
     assert.deepEqual(await migrate(pool), []);
     const { rows } = await pool.query<{ table_name: string }>(
       "SELECT table_name FROM information_schema.tables WHERE table_schema = $1 ORDER BY table_name",
       [fixture.schema],
     );
     assert.deepEqual(rows.map(row => row.table_name), [
-      "appointments", "availability_slots", "idempotency_records", "schema_migrations", "tutor_profiles", "users",
+      "appointments", "availability_slots", "idempotency_records", "notification_outbox",
+      "schema_migrations", "tutor_profiles", "users",
     ]);
     const { rows: history } = await pool.query("SELECT version, name, checksum FROM schema_migrations ORDER BY version");
-    assert.equal(history.length, 2);
+    assert.equal(history.length, 3);
     assert.equal(history[0].version, 1);
     assert.equal(history[0].name, "001_initial.sql");
     assert.match(history[0].checksum, /^[0-9a-f]{64}$/);
     assert.equal(history[1].version, 2);
     assert.equal(history[1].name, "002_booking_payload_bounds.sql");
     assert.match(history[1].checksum, /^[0-9a-f]{64}$/);
+    assert.equal(history[2].version, 3);
+    assert.equal(history[2].name, "003_phase3_notifications.sql");
+    assert.match(history[2].checksum, /^[0-9a-f]{64}$/);
   });
 
   await t.test("upgrades the initial schema without deleting data and rolls back invalid legacy payloads", async () => {
     // Reconstruct the exact 001 schema in this disposable fixture. No application
     // data or immutable migration file is changed outside this test schema.
+    await reconstructPhase2Schema();
     await pool.query("ALTER TABLE appointments DROP CONSTRAINT appointments_topic_bounds, DROP CONSTRAINT appointments_notes_bounds");
     await pool.query("DELETE FROM schema_migrations WHERE version = 2");
     const { profile } = await tutor();
@@ -113,7 +138,7 @@ test("real PostgreSQL migration, repositories, and transactions", { timeout: 900
     assert.equal((await pool.query("SELECT version FROM schema_migrations")).rowCount, 1);
     assert.equal((await findOwnedAppointment(pool, student.id, receipt.appointmentId))?.topic, " ");
     await pool.query("UPDATE appointments SET topic = 'Legacy booking' WHERE id = $1", [receipt.appointmentId]);
-    assert.deepEqual(await migrate(pool), ["002_booking_payload_bounds.sql"]);
+    assert.deepEqual(await migrate(pool), ["002_booking_payload_bounds.sql", "003_phase3_notifications.sql"]);
     const preserved = await findOwnedAppointment(pool, student.id, receipt.appointmentId);
     assert.equal(preserved?.topic, "Legacy booking");
     assert.equal(preserved?.notes, "Existing notes must survive the upgrade");
@@ -126,6 +151,37 @@ test("real PostgreSQL migration, repositories, and transactions", { timeout: 900
     await assert.rejects(pool.query("UPDATE appointments SET notes = $1 WHERE id = $2", ["x".repeat(4001), receipt.appointmentId]),
       databaseError("23514", "appointments_notes_bounds"));
     await pool.query("UPDATE appointments SET topic = $1, notes = $2 WHERE id = $3", ["x".repeat(200), "x".repeat(4000), receipt.appointmentId]);
+  });
+
+  await t.test("003 preserves existing Phase 2 slots, bookings, retry responses, and migration history", async () => {
+    await reconstructPhase2Schema();
+    const { profile, account } = await tutor();
+    const student = await user();
+    const slot = await createSlot(pool, { tutorId: profile.id, ...interval() });
+    const receipt = await inTransaction(pool, async client => {
+      const body = await insertBooking(client, student.id, { slotId: slot.id, topic: "Before Phase 3" });
+      await saveBookingResponse(client, student.id, "phase2-upgrade", "f".repeat(64), { status: 201, body });
+      return body;
+    });
+    const originalBooking = await findOwnedAppointment(pool, student.id, receipt.appointmentId);
+    const originalHistory = (await pool.query(
+      "SELECT version, name, checksum, applied_at FROM schema_migrations ORDER BY version",
+    )).rows;
+    const originalRetry = (await pool.query(
+      "SELECT * FROM idempotency_records WHERE user_id = $1", [student.id],
+    )).rows;
+
+    assert.deepEqual(await migrate(pool), ["003_phase3_notifications.sql"]);
+    assert.deepEqual(await findOwnedAppointment(pool, student.id, receipt.appointmentId), originalBooking);
+    assert.deepEqual(await findOwnedSlot(pool, account.id, slot.id), slot);
+    assert.equal((await pool.query("SELECT cancelled_at FROM availability_slots WHERE id = $1", [slot.id])).rows[0].cancelled_at, null);
+    assert.deepEqual((await pool.query(
+      "SELECT * FROM idempotency_records WHERE user_id = $1", [student.id],
+    )).rows, originalRetry);
+    assert.deepEqual((await pool.query(
+      "SELECT version, name, checksum, applied_at FROM schema_migrations WHERE version < 3 ORDER BY version",
+    )).rows, originalHistory);
+    assert.deepEqual(await migrate(pool), []);
   });
 
   await t.test("normalizes email and keeps password hashes out of public user/tutor results", async () => {
@@ -210,6 +266,68 @@ test("real PostgreSQL migration, repositories, and transactions", { timeout: 900
       [firstTutor.profile.id],
     );
     assert.equal(count.count, 2);
+  });
+
+  await t.test("cancelled availability permits the same time again while active overlap remains rejected", async () => {
+    const { profile } = await tutor();
+    const input = { tutorId: profile.id, ...interval() };
+    const original = await createSlot(pool, input);
+    await assert.rejects(createSlot(pool, input), databaseError("23P01", "availability_slots_no_overlap"));
+
+    await pool.query("UPDATE availability_slots SET cancelled_at = now() WHERE id = $1", [original.id]);
+    const replacement = await createSlot(pool, input);
+    assert.notEqual(replacement.id, original.id);
+    assert.equal((await pool.query("SELECT id FROM availability_slots WHERE id = $1", [original.id])).rowCount, 1);
+    await assert.rejects(createSlot(pool, input), databaseError("23P01", "availability_slots_no_overlap"));
+    // Restoring old availability must not bypass the same database overlap rule.
+    await assert.rejects(pool.query("UPDATE availability_slots SET cancelled_at = NULL WHERE id = $1", [original.id]),
+      databaseError("23P01", "availability_slots_no_overlap"));
+  });
+
+  await t.test("outbox stores pending email work and rejects invalid kinds, statuses, retries, and appointments", async () => {
+    const { profile } = await tutor();
+    const student = await user();
+    const slot = await createSlot(pool, { tutorId: profile.id, ...interval() });
+    const receipt = await inTransaction(pool, client => insertBooking(client, student.id, {
+      slotId: slot.id, topic: "Outbox constraints",
+    }));
+    const payload = { topic: "Outbox constraints", tutorDisplayName: "Database Test Tutor" };
+    const { rows: [message] } = await pool.query(
+      "INSERT INTO notification_outbox (kind, recipient_email, appointment_id, payload) " +
+        "VALUES ('booking_confirmed', $1, $2, $3) RETURNING *",
+      [student.email, receipt.appointmentId, payload],
+    );
+    assert.match(message.id, /^[0-9a-f-]{36}$/);
+    assert.equal(message.status, "pending");
+    assert.equal(message.attempts, 0);
+    assert.equal(message.last_error, null);
+    assert.equal(message.sent_at, null);
+    assert.deepEqual(message.payload, payload);
+    assert.ok(message.created_at instanceof Date);
+    assert.equal(message.next_attempt_at.getTime(), message.created_at.getTime());
+
+    await assert.rejects(pool.query("UPDATE notification_outbox SET kind = 'unknown' WHERE id = $1", [message.id]),
+      databaseError("23514", "notification_outbox_kind_check"));
+    await assert.rejects(pool.query("UPDATE notification_outbox SET status = 'unknown' WHERE id = $1", [message.id]),
+      databaseError("23514", "notification_outbox_status_check"));
+    await assert.rejects(pool.query("UPDATE notification_outbox SET attempts = -1 WHERE id = $1", [message.id]),
+      databaseError("23514", "notification_outbox_attempts_check"));
+    await assert.rejects(pool.query("UPDATE notification_outbox SET appointment_id = $1 WHERE id = $2", [randomUUID(), message.id]),
+      databaseError("23503", "notification_outbox_appointment_id_fkey"));
+
+    // These values are shared with the email worker and tutor cancellation code.
+    for (const kind of ["booking_confirmed", "booking_cancelled", "slot_cancelled"]) {
+      await pool.query("UPDATE notification_outbox SET kind = $1 WHERE id = $2", [kind, message.id]);
+    }
+    for (const status of ["pending", "sent", "failed"]) {
+      await pool.query("UPDATE notification_outbox SET status = $1 WHERE id = $2", [status, message.id]);
+    }
+    const { rows: [index] } = await pool.query(
+      "SELECT indexdef FROM pg_indexes WHERE schemaname = $1 AND indexname = 'notification_outbox_due_idx'",
+      [fixture.schema],
+    );
+    assert.match(index.indexdef, /\(next_attempt_at\)/);
+    assert.match(index.indexdef, /WHERE \(status = 'pending'::text\)/);
   });
 
   await t.test("slot repositories enforce ownership and expose only future unoccupied slots in UTC", async () => {

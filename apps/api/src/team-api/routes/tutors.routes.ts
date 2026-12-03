@@ -3,8 +3,11 @@
  * ORBIT Tutor Routes
  *
  * GET /tutors
+ * GET /tutors/me/appointments
  * GET /tutors/:tutorId/slots
  * POST /tutors/:tutorId/slots
+ * PATCH /tutors/:tutorId/slots/:slotId
+ * DELETE /tutors/:tutorId/slots/:slotId
  *
  * Uses the tutor controller and service.
  * Authentication middleware comes from Robayth.
@@ -49,6 +52,16 @@ export function createTutorRoutes(
     controller.getTutors
   );
 
+  // GET /tutors/me/appointments
+  // Protected endpoint: the signed-in tutor's booked sessions.
+  // Registered before the /:tutorId routes so "me" is never
+  // treated as a tutor identifier.
+  router.get(
+    '/me/appointments',
+    requireAuth,
+    controller.getMyAppointments
+  );
+
   // GET /tutors/:tutorId/slots
   // Public endpoint: view available slots
   router.get(
@@ -62,6 +75,22 @@ export function createTutorRoutes(
     '/:tutorId/slots',
     requireAuth,
     controller.createTutorSlot
+  );
+
+  // PATCH /tutors/:tutorId/slots/:slotId
+  // Protected endpoint: tutor moves an unbooked slot
+  router.patch(
+    '/:tutorId/slots/:slotId',
+    requireAuth,
+    controller.updateTutorSlot
+  );
+
+  // DELETE /tutors/:tutorId/slots/:slotId
+  // Protected endpoint: tutor cancels a slot
+  router.delete(
+    '/:tutorId/slots/:slotId',
+    requireAuth,
+    controller.cancelTutorSlot
   );
 
   return router;

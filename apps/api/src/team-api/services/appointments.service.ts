@@ -25,6 +25,10 @@ export interface Appointment {
   status: string;
   topic: string;
   notes?: string;
+  // Added in contract 0.3.0; optional so older clients are unaffected.
+  startTime?: string;
+  endTime?: string;
+  tutorDisplayName?: string;
 }
 
 // Successful booking response

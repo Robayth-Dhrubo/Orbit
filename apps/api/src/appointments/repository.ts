@@ -43,8 +43,9 @@ export async function lockSlot(client: PoolClient, slotId: string) {
 }
 
 export async function readLockedSlot(client: PoolClient, slotId: string) {
-  const { rows } = await client.query<{ is_future: boolean; is_booked: boolean }>(
+  const { rows } = await client.query<{ is_future: boolean; is_booked: boolean; is_cancelled: boolean }>(
     "SELECT starts_at > clock_timestamp() AS is_future, " +
+      "cancelled_at IS NOT NULL AS is_cancelled, " +
       "EXISTS (SELECT 1 FROM appointments WHERE slot_id = $1 AND status = 'confirmed') AS is_booked " +
       "FROM availability_slots WHERE id = $1",
     [slotId],
@@ -85,11 +86,12 @@ export async function findOwnedAppointmentSlot(client: PoolClient, studentId: st
 }
 
 export async function cancelOwnedAppointment(client: PoolClient, studentId: string, appointmentId: string) {
-  await client.query(
+  const result = await client.query(
     "UPDATE appointments SET status = 'cancelled', updated_at = clock_timestamp() " +
       "WHERE id = $1 AND student_id = $2 AND status = 'confirmed'",
     [appointmentId, studentId],
   );
+  return result.rowCount === 1;
 }
 
 export type AppointmentRecord = {
@@ -122,6 +124,27 @@ export async function findOwnedAppointment(
     [appointmentId, studentId],
   );
   return rows[0] as AppointmentRecord | undefined;
+}
+
+export type AppointmentWithSlot = AppointmentRecord & {
+  startsAt: Date;
+  endsAt: Date;
+  tutorDisplayName: string;
+};
+
+/** The student's own appointments, with the session time and tutor name (contract 0.3.0). */
+export async function listOwnedAppointmentsWithSlot(db: Pool | PoolClient, studentId: string) {
+  const { rows } = await db.query<AppointmentWithSlot>(
+    'SELECT a.id AS "appointmentId", a.slot_id AS "slotId", a.student_id AS "studentId", ' +
+      'a.topic, a.notes, a.status, s.starts_at AS "startsAt", s.ends_at AS "endsAt", ' +
+      't.display_name AS "tutorDisplayName" ' +
+      "FROM appointments a " +
+      "JOIN availability_slots s ON s.id = a.slot_id " +
+      "JOIN tutor_profiles t ON t.id = s.tutor_id " +
+      "WHERE a.student_id = $1 ORDER BY s.starts_at, a.id",
+    [studentId],
+  );
+  return rows;
 }
 
 export async function listOwnedAppointments(db: Pool | PoolClient, studentId: string) {
