@@ -12,8 +12,10 @@ import {
   type AppointmentRepository,
   type AtomicBookingService,
 } from "../team-api/services/appointments.service.js";
-import { createOwnedSlot, findTutorById, findTutorOwnerById, listTutors, listAvailableSlots } from "../tutors/repository.js";
-import { listOwnedAppointments } from "../appointments/repository.js";
+import {
+  createOwnedSlot, findTutorById, findTutorByUserId, findTutorOwnerById, listBookedSessions, listTutors, listAvailableSlots,
+} from "../tutors/repository.js";
+import { listOwnedAppointmentsWithSlot } from "../appointments/repository.js";
 import { AppointmentError, bookAppointment, cancelAppointment } from "../appointments/service.js";
 
 export function connectTeamServices(pool: Pool) {
@@ -47,13 +49,28 @@ export function connectTeamServices(pool: Pool) {
         throw error;
       }
     },
+    async findTutorByUserId(userId) {
+      const profile = await findTutorByUserId(pool, userId);
+      return profile ? { ...profile, userId } : null;
+    },
+    async findBookedSessions(tutorId) {
+      const sessions = await listBookedSessions(pool, tutorId);
+      return sessions.map(session => ({
+        appointmentId: session.appointmentId, slotId: session.slotId,
+        startTime: session.startsAt, endTime: session.endsAt,
+        status: session.status, topic: session.topic,
+        ...(session.notes === null ? {} : { notes: session.notes }),
+        student: { email: session.studentEmail },
+      }));
+    },
   };
 
   const appointmentRepository: AppointmentRepository = {
     async findByStudentId(studentId) {
-      const appointments = await listOwnedAppointments(pool, studentId);
-      return appointments.map(({ appointmentId, slotId, status, topic, notes }) => ({
+      const appointments = await listOwnedAppointmentsWithSlot(pool, studentId);
+      return appointments.map(({ appointmentId, slotId, status, topic, notes, startsAt, endsAt, tutorDisplayName }) => ({
         appointmentId, slotId, status, topic, ...(notes === null ? {} : { notes }),
+        startTime: startsAt.toISOString(), endTime: endsAt.toISOString(), tutorDisplayName,
       }));
     },
   };
