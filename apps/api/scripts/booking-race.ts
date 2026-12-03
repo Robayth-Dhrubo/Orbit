@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
+import type { NotificationEmail } from '../src/notifications/mailer.js';
+import { processEmailBatch } from '../src/worker/email-worker.js';
 import { startBookingFixture } from '../test/booking-fixture.js';
 
 const studentCount = 20;
@@ -25,13 +27,13 @@ async function runBookingRace(databaseUrl: string) {
     assert.ok(slot, 'Expected a fresh availability slot');
 
     const students = await Promise.all(Array.from({ length: studentCount }, async (_, index) => {
-      const { rows: [student] } = await pool.query<{ id: string }>(`
+      const { rows: [student] } = await pool.query<{ id: string; email: string }>(`
         INSERT INTO users (email, password_hash, role)
         VALUES ($1, 'test-only', 'student')
-        RETURNING id
+        RETURNING id, email
       `, [`race-student-${index + 1}@example.test`]);
       assert.ok(student, 'Expected an independent student account');
-      return { id: student.id, token: await tokenFor(student.id, 'student'), key: randomUUID() };
+      return { ...student, token: await tokenFor(student.id, 'student'), key: randomUUID() };
     }));
     assert.equal(new Set(students.map(({ token }) => token)).size, studentCount);
     assert.equal(new Set(students.map(({ key }) => key)).size, studentCount);
@@ -85,7 +87,25 @@ async function runBookingRace(databaseUrl: string) {
     assert.equal(winner.body?.slotId, slot.id);
     assert.equal(winner.body?.status, 'confirmed');
     assert.equal(winner.studentId, persisted.student_id);
-    console.log('PASS: the winning response matches the confirmed PostgreSQL appointment');
+
+    const winnerEmail = students.find(({ id }) => id === winner.studentId)?.email;
+    assert.ok(winnerEmail);
+    const { rows: outbox } = await pool.query<{ id: string; appointment_id: string; kind: string; recipient_email: string }>(
+      'SELECT id, appointment_id, kind, recipient_email FROM notification_outbox',
+    );
+    assert.equal(outbox.length, 1, 'The race must enqueue exactly one email');
+    assert.equal(outbox[0].appointment_id, persisted.id);
+    assert.equal(outbox[0].kind, 'booking_confirmed');
+    assert.equal(outbox[0].recipient_email, winnerEmail);
+
+    const deliveries: NotificationEmail[] = [];
+    const options = { mailer: { send: async (email: NotificationEmail) => { deliveries.push(email); } }, maxAttempts: 3 };
+    assert.equal(await processEmailBatch(pool, options), 1);
+    assert.equal(await processEmailBatch(pool, options), 0);
+    assert.equal(deliveries.length, 1);
+    assert.equal(deliveries[0].to, winnerEmail);
+    assert.equal(deliveries[0].messageId, `<${outbox[0].id}@orbit.local>`);
+    console.log('PASS: the winning response matches the confirmed appointment and one email to the winner');
   } finally {
     await fixture.close();
   }

@@ -99,7 +99,7 @@ export async function listAvailableSlots(db: Database, tutorId: string): Promise
   const { rows } = await db.query<SlotRow>(
     'SELECT s.id, s.tutor_id AS "tutorId", s.starts_at AS "startsAt", s.ends_at AS "endsAt" ' +
       "FROM availability_slots s " +
-      "WHERE s.tutor_id = $1 AND s.starts_at > clock_timestamp() " +
+      "WHERE s.tutor_id = $1 AND s.starts_at > clock_timestamp() AND s.cancelled_at IS NULL " +
       "AND NOT EXISTS (SELECT 1 FROM appointments a WHERE a.slot_id = s.id AND a.status = 'confirmed') " +
       "ORDER BY s.starts_at, s.id",
     [tutorId],
@@ -131,6 +131,70 @@ export async function listBookedSessions(db: Database, tutorId: string): Promise
     [tutorId],
   );
   return rows.map(row => ({ ...row, startsAt: row.startsAt.toISOString(), endsAt: row.endsAt.toISOString() }));
+}
+
+export type LockedTutorSlot = {
+  cancelled: boolean;
+  started: boolean;
+  booked: boolean;
+};
+
+/**
+ * Locks one of this tutor's slots for the rest of the transaction.
+ *
+ * It is the same row lock that booking takes (appointments/repository.ts lockSlot),
+ * so a tutor changing a slot and a student booking it are forced into an order.
+ * The booking check runs as a separate statement after the lock, so it sees a
+ * booking committed while we were waiting.
+ */
+export async function lockTutorSlot(
+  client: PoolClient,
+  tutorId: string,
+  slotId: string,
+): Promise<LockedTutorSlot | undefined> {
+  const locked = await client.query<{ cancelled: boolean; started: boolean }>(
+    'SELECT cancelled_at IS NOT NULL AS cancelled, starts_at <= clock_timestamp() AS started ' +
+      "FROM availability_slots WHERE id = $1 AND tutor_id = $2 FOR UPDATE",
+    [slotId, tutorId],
+  );
+  if (!locked.rows[0]) return undefined;
+  const booked = await client.query<{ booked: boolean }>(
+    "SELECT EXISTS (SELECT 1 FROM appointments WHERE slot_id = $1 AND status = 'confirmed') AS booked",
+    [slotId],
+  );
+  return { ...locked.rows[0], booked: booked.rows[0].booked };
+}
+
+export async function markSlotCancelled(client: PoolClient, slotId: string): Promise<void> {
+  await client.query("UPDATE availability_slots SET cancelled_at = clock_timestamp() WHERE id = $1", [slotId]);
+}
+
+/** Cancels the slot's confirmed appointment, if any, and returns its ID. */
+export async function cancelConfirmedAppointmentOnSlot(
+  client: PoolClient,
+  slotId: string,
+): Promise<string | undefined> {
+  const { rows } = await client.query<{ id: string }>(
+    "UPDATE appointments SET status = 'cancelled', updated_at = clock_timestamp() " +
+      "WHERE slot_id = $1 AND status = 'confirmed' RETURNING id",
+    [slotId],
+  );
+  return rows[0]?.id;
+}
+
+/** The overlap constraint raises SQLSTATE 23P01 if the new times clash with another active slot. */
+export async function updateSlotTimes(
+  client: PoolClient,
+  slotId: string,
+  startsAt: Date,
+  endsAt: Date,
+): Promise<AvailabilitySlot> {
+  const { rows } = await client.query<SlotRow>(
+    "UPDATE availability_slots SET starts_at = $2, ends_at = $3 WHERE id = $1 " +
+      'RETURNING id, tutor_id AS "tutorId", starts_at AS "startsAt", ends_at AS "endsAt"',
+    [slotId, startsAt, endsAt],
+  );
+  return toSlot(rows[0]);
 }
 
 export async function findSlotById(db: Database, slotId: string): Promise<AvailabilitySlot | undefined> {

@@ -30,6 +30,19 @@ export interface TutorService {
   getMyBookedSessions(
     user: AuthenticatedUser
   ): Promise<unknown>;
+
+  cancelSlot(
+    user: AuthenticatedUser,
+    tutorId: string,
+    slotId: string
+  ): Promise<void>;
+
+  updateSlot(
+    user: AuthenticatedUser,
+    tutorId: string,
+    slotId: string,
+    data: unknown
+  ): Promise<unknown>;
 }
 
 // Authentication is supplied externally.
@@ -119,10 +132,55 @@ export function createTutorController(
     }
   }
 
+  // DELETE /tutors/:tutorId/slots/:slotId
+  async function cancelTutorSlot(
+    req: Request,
+    res: Response,
+    next: NextFunction
+  ) {
+    try {
+      const user = getAuthenticatedUser(req);
+
+      await service.cancelSlot(
+        user,
+        String(req.params.tutorId),
+        String(req.params.slotId)
+      );
+
+      return res.status(204).end();
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  // PATCH /tutors/:tutorId/slots/:slotId
+  async function updateTutorSlot(
+    req: Request,
+    res: Response,
+    next: NextFunction
+  ) {
+    try {
+      const user = getAuthenticatedUser(req);
+
+      const slot = await service.updateSlot(
+        user,
+        String(req.params.tutorId),
+        String(req.params.slotId),
+        req.body
+      );
+
+      return res.status(200).json(slot);
+    } catch (error) {
+      next(error);
+    }
+  }
+
   return {
     getTutors,
     getTutorSlots,
     createTutorSlot,
-    getMyAppointments
+    getMyAppointments,
+    cancelTutorSlot,
+    updateTutorSlot
   };
 }
