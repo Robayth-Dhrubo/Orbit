@@ -1,10 +1,8 @@
 
 /**
  * ORBIT Frontend API Client
- * Connects React to the real Express backend.
+ * Connects React to the Express backend.
  */
-
-// USER AND AUTHENTICATION TYPES
 
 export type Role = 'student' | 'tutor';
 
@@ -22,15 +20,11 @@ export interface AuthSession {
   expiresIn: number;
 }
 
-// TUTOR TYPES
-
 export interface Tutor {
   id: string;
   displayName: string;
   bio: string;
 }
-
-// AVAILABILITY SLOT TYPES
 
 export interface Slot {
   id: string;
@@ -39,31 +33,30 @@ export interface Slot {
   endTime: string;
 }
 
-// APPOINTMENT TYPES
-
 export interface Appointment {
   appointmentId: string;
   slotId: string;
   topic: string;
   notes?: string;
   status: string;
-
-  // Phase 3 fields
   startTime?: string;
   endTime?: string;
   tutorDisplayName?: string;
   studentEmail?: string;
 }
 
-// BOOKING RECEIPT
+// Correct response type for tutor booked sessions.
+export interface TutorAppointment extends Appointment {
+  student: {
+    email: string;
+  };
+}
 
 export interface BookingReceipt {
   appointmentId: string;
   slotId: string;
   status: string;
 }
-
-// API ERROR HANDLING
 
 export class ApiError extends Error {
   public status: number;
@@ -75,14 +68,11 @@ export class ApiError extends Error {
     message: string
   ) {
     super(message);
-
     this.name = 'ApiError';
     this.status = status;
     this.code = code;
   }
 }
-
-// GENERAL API REQUEST FUNCTION
 
 async function request<T>(
   path: string,
@@ -113,10 +103,9 @@ async function request<T>(
     response = await fetch(`/api${path}`, {
       method: options.method ?? 'GET',
       headers,
-      body:
-        options.body !== undefined
-          ? JSON.stringify(options.body)
-          : undefined
+      body: options.body !== undefined
+        ? JSON.stringify(options.body)
+        : undefined
     });
   } catch {
     throw new ApiError(
@@ -130,12 +119,13 @@ async function request<T>(
     return undefined as T;
   }
 
-  const text = await response.text();
-
+  const responseText = await response.text();
   let data: unknown;
 
   try {
-    data = text ? JSON.parse(text) : null;
+    data = responseText
+      ? JSON.parse(responseText)
+      : null;
   } catch {
     throw new ApiError(
       response.status,
@@ -181,9 +171,7 @@ async function request<T>(
   return data as T;
 }
 
-// ==========================================
 // AUTHENTICATION
-// ==========================================
 
 export function login(
   email: string,
@@ -228,17 +216,13 @@ export function registerTutor(
   });
 }
 
-// ==========================================
-// EXISTING TUTOR ENDPOINTS
-// ==========================================
+// TUTOR ENDPOINTS
 
 export function getTutors() {
   return request<Tutor[]>('/tutors');
 }
 
-export function getTutorSlots(
-  tutorId: string
-) {
+export function getTutorSlots(tutorId: string) {
   return request<Slot[]>(
     `/tutors/${encodeURIComponent(tutorId)}/slots`
   );
@@ -255,17 +239,12 @@ export function createTutorSlot(
     {
       method: 'POST',
       token,
-      body: {
-        startTime,
-        endTime
-      }
+      body: { startTime, endTime }
     }
   );
 }
 
-// ==========================================
-// EXISTING APPOINTMENT ENDPOINTS
-// ==========================================
+// APPOINTMENT ENDPOINTS
 
 export function bookAppointment(
   slotId: string,
@@ -274,29 +253,22 @@ export function bookAppointment(
   token: string,
   idempotencyKey: string
 ) {
-  return request<BookingReceipt>(
-    '/appointments',
-    {
-      method: 'POST',
-      token,
-      idempotencyKey,
-      body: {
-        slotId,
-        topic,
-        notes
-      }
+  return request<BookingReceipt>('/appointments', {
+    method: 'POST',
+    token,
+    idempotencyKey,
+    body: {
+      slotId,
+      topic,
+      notes
     }
-  );
+  });
 }
 
-export function getMyAppointments(
-  token: string
-) {
+export function getMyAppointments(token: string) {
   return request<Appointment[]>(
     '/appointments',
-    {
-      token
-    }
+    { token }
   );
 }
 
@@ -313,24 +285,17 @@ export function cancelAppointment(
   );
 }
 
-// ==========================================
-// PHASE 3 — NEW TUTOR MANAGEMENT ENDPOINTS
-// ==========================================
+// TUTOR MANAGEMENT ENDPOINTS
 
-// 1. List appointments booked with the tutor
-
+// FIX: Returns the nested student.email field.
 export function listMyTutorAppointments(
   token: string
 ) {
-  return request<Appointment[]>(
+  return request<TutorAppointment[]>(
     '/tutors/me/appointments',
-    {
-      token
-    }
+    { token }
   );
 }
-
-// 2. Cancel a tutor availability slot
 
 export function cancelSlot(
   token: string,
@@ -345,8 +310,6 @@ export function cancelSlot(
     }
   );
 }
-
-// 3. Edit an existing tutor availability slot
 
 export function updateSlot(
   token: string,
