@@ -72,6 +72,8 @@ interface CapturedCalls {
   cancelledBy?: string;
   cancelledId?: string;
   sessionsFor?: string;
+  slotCancelledBy?: string;
+  slotCancelled?: string;
 }
 
 // Mock authentication middleware.
@@ -178,6 +180,16 @@ async function withTestServer(
     async getMyBookedSessions(user) {
       calls.sessionsFor = user.userId;
       return [];
+    },
+
+    async cancelSlot(user, id, slot) {
+      calls.slotCancelledBy = user.userId;
+      calls.slotCancelled = `${id}/${slot}`;
+    },
+
+    async updateSlot(_user, id, slot, data) {
+      const body = data as { startTime: string; endTime: string };
+      return { id: slot, tutorId: id, ...body };
     }
   };
 
@@ -565,5 +577,23 @@ test('GET /tutors/me/appointments uses the token identity and needs a login', as
     assert.deepEqual(result.body, []);
     // "me" reached the booked-sessions handler, not the /:tutorId routes.
     assert.equal(calls.sessionsFor, tutorUserId);
+  });
+});
+
+test('Tutor slot cancel and edit routes need a login and return 204 / 200', async () => {
+  await withTestServer(async (base, calls) => {
+    const path = `/tutors/${tutorId}/slots/${slotId}`;
+    assert.equal((await request(base, path, 'DELETE')).status, 401);
+    assert.equal((await request(base, path, 'PATCH', { startTime: 'x', endTime: 'y' })).status, 401);
+
+    const cancelled = await request(base, path, 'DELETE', undefined, 'tutor');
+    assert.equal(cancelled.status, 204);
+    assert.equal(calls.slotCancelledBy, tutorUserId);
+    assert.equal(calls.slotCancelled, `${tutorId}/${slotId}`);
+
+    const times = { startTime: '2027-01-15T12:00:00Z', endTime: '2027-01-15T13:00:00Z' };
+    const moved = await request(base, path, 'PATCH', times, 'tutor');
+    assert.equal(moved.status, 200);
+    assert.equal(moved.body.startTime, times.startTime);
   });
 });

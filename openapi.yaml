@@ -8,11 +8,12 @@ info:
     Responses include X-Request-Id; error.correlationId is the same identifier.
     All returned dates are ISO 8601 UTC. No query parameters are supported.
 
-    Backward-compatible change in 0.3.0: added GET /tutors/me/appointments and
-    three optional response fields (User.tutorProfileId for tutors, and
-    Appointment.startTime, endTime and tutorDisplayName). No existing operation,
-    field or status code was removed, renamed or made stricter, so clients
-    written against 0.2.0 keep working unchanged.
+    Backward-compatible change in 0.3.0: added GET /tutors/me/appointments,
+    PATCH and DELETE /tutors/{tutorId}/slots/{slotId}, and three optional
+    response fields (User.tutorProfileId for tutors, and Appointment.startTime,
+    endTime and tutorDisplayName). No existing operation, field or status code
+    was removed, renamed or made stricter, so clients written against 0.2.0 keep
+    working unchanged.
 servers:
   - url: http://localhost:3000
 security: []
@@ -180,6 +181,79 @@ paths:
           $ref: "#/components/responses/PayloadTooLarge"
         "415":
           $ref: "#/components/responses/UnsupportedMedia"
+        "500":
+          $ref: "#/components/responses/InternalError"
+  /tutors/{tutorId}/slots/{slotId}:
+    parameters:
+      - $ref: "#/components/parameters/TutorId"
+      - in: path
+        name: slotId
+        required: true
+        schema:
+          type: string
+          format: uuid
+    patch:
+      tags:
+        - Tutors
+      security:
+        - bearerAuth: []
+      summary: Move one of the authenticated tutor's own unbooked slots
+      description: Holds the slot's row lock, the same lock booking takes, so a slot can't be
+        moved while it is being booked. A booked slot can't be moved (409 SLOT_BOOKED); cancel
+        it instead. Added in 0.3.0.
+      operationId: updateSlot
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/NewSlot"
+      responses:
+        "200":
+          description: Slot moved
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Slot"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "415":
+          $ref: "#/components/responses/UnsupportedMedia"
+        "500":
+          $ref: "#/components/responses/InternalError"
+    delete:
+      tags:
+        - Tutors
+      security:
+        - bearerAuth: []
+      summary: Cancel one of the authenticated tutor's own slots (repeated cancels are safe)
+      description: In one transaction holding the slot's row lock, marks the slot cancelled, cancels
+        its confirmed appointment if there is one, and queues an email to that student. A slot that
+        has already started can't be cancelled (409). Added in 0.3.0.
+      operationId: cancelSlot
+      responses:
+        "204":
+          description: Cancelled or already cancelled; no response body
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
         "500":
           $ref: "#/components/responses/InternalError"
   /appointments:
@@ -656,7 +730,7 @@ components:
           schema:
             $ref: "#/components/schemas/Error"
     Conflict:
-      description: Unique email, overlapping availability, booked slot, or idempotency collision
+      description: Unique email, overlapping availability, booked, cancelled or started slot, or idempotency collision
       content:
         application/json:
           schema:

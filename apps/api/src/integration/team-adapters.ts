@@ -17,6 +17,7 @@ import {
 } from "../tutors/repository.js";
 import { listOwnedAppointmentsWithSlot } from "../appointments/repository.js";
 import { AppointmentError, bookAppointment, cancelAppointment } from "../appointments/service.js";
+import { cancelTutorSlot, rescheduleTutorSlot } from "../tutors/service.js";
 
 export function connectTeamServices(pool: Pool) {
   const tutorRepository: TutorRepository = {
@@ -62,6 +63,14 @@ export function connectTeamServices(pool: Pool) {
         ...(session.notes === null ? {} : { notes: session.notes }),
         student: { email: session.studentEmail },
       }));
+    },
+    async cancelSlot(tutorId, slotId) {
+      return cancelTutorSlot(pool, tutorId, slotId);
+    },
+    async rescheduleSlot(tutorId, slotId, startTime, endTime) {
+      const result = await rescheduleTutorSlot(pool, tutorId, slotId, startTime, endTime);
+      if (typeof result === "string") return result;
+      return { id: result.id, tutorId: result.tutorId, startTime: result.startsAt, endTime: result.endsAt };
     },
   };
 

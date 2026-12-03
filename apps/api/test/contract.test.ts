@@ -15,7 +15,7 @@ const contractPath = fileURLToPath(new URL("../../../openapi.yaml", import.meta.
 const secret = "contract-test-only-secret-with-more-than-32-bytes";
 const password = "Orbit-contract-demo-2026!";
 
-test("published OpenAPI validates and all nine application operations conform over HTTP", { timeout: 120_000 }, async () => {
+test("published OpenAPI validates and all eleven application operations conform over HTTP", { timeout: 120_000 }, async () => {
   const document = await SwaggerParser.validate(contractPath, { resolve: { external: false } });
   // SwaggerParser dereferences schemas; validate the actual received JSON, not fixtures.
   const paths = document.paths as Record<string, any>;
@@ -97,10 +97,25 @@ test("published OpenAPI validates and all nine application operations conform ov
     assert.equal(session.topic, booking.topic);
     await check("/tutors/me/appointments", "/tutors/me/appointments", "get", 403, auth(student.token));
     await check("/tutors/me/appointments", "/tutors/me/appointments", "get", 401);
+    const slotItem = "/tutors/{tutorId}/slots/{slotId}";
+    await check(`${slotPath}/${slot.id}`, slotItem, "patch", 409, json({ startTime: slot.startTime, endTime: slot.endTime }, tutor.token));
+    await check(`${slotPath}/${slot.id}`, slotItem, "patch", 403, json(slotBody, student.token));
+    const later = new Date(start.getTime() + 2 * 86_400_000);
+    const openSlot = await check(slotPath, "/tutors/{tutorId}/slots", "post", 201,
+      json({ startTime: later.toISOString(), endTime: new Date(later.getTime() + 3_600_000).toISOString() }, tutor.token));
+    const evenLater = new Date(later.getTime() + 86_400_000);
+    await check(`${slotPath}/${openSlot.id}`, slotItem, "patch", 200,
+      json({ startTime: evenLater.toISOString(), endTime: new Date(evenLater.getTime() + 3_600_000).toISOString() }, tutor.token));
+    await check(`${slotPath}/${openSlot.id}`, slotItem, "patch", 400, json({ startTime: "soon" }, tutor.token));
+    await check(`${slotPath}/${openSlot.id}`, slotItem, "delete", 401);
+    await check(`${slotPath}/${openSlot.id}`, slotItem, "delete", 403, auth(student.token));
+    await check(`${slotPath}/${openSlot.id}`, slotItem, "delete", 204, auth(tutor.token));
+    await check(`${slotPath}/${openSlot.id}`, slotItem, "delete", 204, auth(tutor.token));
+    await check(`${slotPath}/10000000-0000-4000-8000-999999999999`, slotItem, "delete", 404, auth(tutor.token));
     await check(`/appointments/${receipt.appointmentId}`, "/appointments/{appointmentId}", "delete", 204, auth(student.token));
     await check(`/appointments/${receipt.appointmentId}`, "/appointments/{appointmentId}", "delete", 204, auth(student.token));
     await check("/appointments/10000000-0000-4000-8000-999999999999", "/appointments/{appointmentId}", "delete", 404, auth(student.token));
-    assert.equal(observed.size, 9);
+    assert.equal(observed.size, 11);
     await check("/health", "/health", "get", 200);
     await check("/ready", "/ready", "get", 200);
     const published = await fetch(base + "/openapi.yaml");
