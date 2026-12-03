@@ -26,6 +26,10 @@ export interface TutorService {
     tutorId: string,
     data: unknown
   ): Promise<unknown>;
+
+  getMyBookedSessions(
+    user: AuthenticatedUser
+  ): Promise<unknown>;
 }
 
 // Authentication is supplied externally.
@@ -97,9 +101,28 @@ export function createTutorController(
     }
   }
 
+  // GET /tutors/me/appointments
+  async function getMyAppointments(
+    req: Request,
+    res: Response,
+    next: NextFunction
+  ) {
+    try {
+      const user = getAuthenticatedUser(req);
+
+      const sessions =
+        await service.getMyBookedSessions(user);
+
+      return res.status(200).json(sessions);
+    } catch (error) {
+      next(error);
+    }
+  }
+
   return {
     getTutors,
     getTutorSlots,
-    createTutorSlot
+    createTutorSlot,
+    getMyAppointments
   };
 }
