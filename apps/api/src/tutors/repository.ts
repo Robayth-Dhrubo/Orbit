@@ -107,6 +107,32 @@ export async function listAvailableSlots(db: Database, tutorId: string): Promise
   return rows.map(toSlot);
 }
 
+export type BookedSession = {
+  appointmentId: string;
+  slotId: string;
+  startsAt: string;
+  endsAt: string;
+  status: "confirmed";
+  topic: string;
+  notes: string | null;
+  studentEmail: string;
+};
+
+/** Confirmed, not-yet-finished sessions on one tutor's slots, soonest first. */
+export async function listBookedSessions(db: Database, tutorId: string): Promise<BookedSession[]> {
+  const { rows } = await db.query<Omit<BookedSession, "startsAt" | "endsAt"> & { startsAt: Date; endsAt: Date }>(
+    'SELECT a.id AS "appointmentId", s.id AS "slotId", s.starts_at AS "startsAt", s.ends_at AS "endsAt", ' +
+      'a.status, a.topic, a.notes, u.email AS "studentEmail" ' +
+      "FROM availability_slots s " +
+      "JOIN appointments a ON a.slot_id = s.id AND a.status = 'confirmed' " +
+      "JOIN users u ON u.id = a.student_id " +
+      "WHERE s.tutor_id = $1 AND s.ends_at > clock_timestamp() " +
+      "ORDER BY s.starts_at, s.id",
+    [tutorId],
+  );
+  return rows.map(row => ({ ...row, startsAt: row.startsAt.toISOString(), endsAt: row.endsAt.toISOString() }));
+}
+
 export async function findSlotById(db: Database, slotId: string): Promise<AvailabilitySlot | undefined> {
   const { rows } = await db.query<SlotRow>(
     'SELECT id, tutor_id AS "tutorId", starts_at AS "startsAt", ends_at AS "endsAt" ' +

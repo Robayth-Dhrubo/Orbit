@@ -6,7 +6,7 @@ import type { Pool } from "pg";
 
 import { inTransaction } from "../database/transaction.js";
 import { createUser, findUserById, findUserCredentialsByEmail, type User, type UserRole } from "../users/repository.js";
-import { createTutorProfile } from "../tutors/repository.js";
+import { createTutorProfile, findTutorByUserId } from "../tutors/repository.js";
 
 export type AuthenticatedUser = { userId: string; role: UserRole };
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -51,8 +51,10 @@ function issueToken(user: User, secret: string) {
     subject: user.id, expiresIn: TOKEN_SECONDS,
   });
 }
-function credentials(user: User, secret: string) {
-  return { user: { id: user.id, email: user.email, role: user.role },
+// tutorProfileId was added in contract 0.3.0. It is optional and only present for
+// tutors, so clients written against 0.2.0 keep working unchanged.
+function credentials(user: User, secret: string, tutorProfileId?: string) {
+  return { user: { id: user.id, email: user.email, role: user.role, ...(tutorProfileId ? { tutorProfileId } : {}) },
     token: issueToken(user, secret), tokenType: "Bearer", expiresIn: TOKEN_SECONDS };
 }
 function validateSecret(secret: string): void {
@@ -94,12 +96,14 @@ export function createAuthRouter(pool: Pool, secret: string): ExpressRouter {
     // Compute bcrypt outside the transaction to minimize DB lock duration.
     const passwordHash = await hash(password, 12);
     let user: User;
+    let tutorProfileId: string | undefined;
     try {
       user = await inTransaction(pool, async client => {
         const created = await createUser(client, { email, passwordHash, role });
         if (role === "tutor") {
           const profile = await createTutorProfile(client, { userId: created.id, displayName: (displayName as string).trim() });
           if (!profile) throw new Error("Tutor profile insertion failed.");
+          tutorProfileId = profile.id;
         }
         return created;
       });
@@ -107,7 +111,7 @@ export function createAuthRouter(pool: Pool, secret: string): ExpressRouter {
       if (isPgUniqueViolation(error)) throw new AuthError(409, "EMAIL_ALREADY_REGISTERED", "Email is already registered.");
       throw error;
     }
-    response.status(201).json(credentials(user, secret));
+    response.status(201).json(credentials(user, secret, tutorProfileId));
   });
 
   router.post("/auth/login", async (request, response) => {
@@ -127,7 +131,8 @@ export function createAuthRouter(pool: Pool, secret: string): ExpressRouter {
     if (!record || !valid) {
       throw new AuthError(401, "INVALID_CREDENTIALS", "Email or password is incorrect.");
     }
-    response.status(200).json(credentials({ id: record.id, email: record.email, role: record.role }, secret));
+    const profile = record.role === "tutor" ? await findTutorByUserId(pool, record.id) : undefined;
+    response.status(200).json(credentials({ id: record.id, email: record.email, role: record.role }, secret, profile?.id));
   });
   return router;
 }
