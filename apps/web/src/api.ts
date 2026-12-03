@@ -1,10 +1,8 @@
 
 /**
  * ORBIT Frontend API Client
- * Connects React to the real Express backend.
+ * Connects React to the Express backend.
  */
-
-// USER AND AUTHENTICATION TYPES
 
 export type Role = 'student' | 'tutor';
 
@@ -12,6 +10,7 @@ export interface User {
   id: string;
   email: string;
   role: Role;
+  tutorProfileId?: string;
 }
 
 export interface AuthSession {
@@ -21,15 +20,11 @@ export interface AuthSession {
   expiresIn: number;
 }
 
-// TUTOR TYPES
-
 export interface Tutor {
   id: string;
   displayName: string;
   bio: string;
 }
-
-// AVAILABILITY SLOT TYPES
 
 export interface Slot {
   id: string;
@@ -38,25 +33,30 @@ export interface Slot {
   endTime: string;
 }
 
-// APPOINTMENT TYPES
-
 export interface Appointment {
   appointmentId: string;
   slotId: string;
   topic: string;
   notes?: string;
   status: string;
+  startTime?: string;
+  endTime?: string;
+  tutorDisplayName?: string;
+  studentEmail?: string;
 }
 
-// BOOKING RECEIPT
+// Correct response type for tutor booked sessions.
+export interface TutorAppointment extends Appointment {
+  student: {
+    email: string;
+  };
+}
 
 export interface BookingReceipt {
   appointmentId: string;
   slotId: string;
   status: string;
 }
-
-// API ERROR HANDLING
 
 export class ApiError extends Error {
   public status: number;
@@ -68,16 +68,11 @@ export class ApiError extends Error {
     message: string
   ) {
     super(message);
-
     this.name = 'ApiError';
     this.status = status;
     this.code = code;
   }
 }
-
-// GENERAL API REQUEST FUNCTION
-// React /api requests are forwarded to
-// the Express backend through the Vite proxy.
 
 async function request<T>(
   path: string,
@@ -88,7 +83,6 @@ async function request<T>(
     idempotencyKey?: string;
   } = {}
 ): Promise<T> {
-
   const headers: Record<string, string> = {};
 
   if (options.body !== undefined) {
@@ -100,8 +94,7 @@ async function request<T>(
   }
 
   if (options.idempotencyKey) {
-    headers['Idempotency-Key'] =
-      options.idempotencyKey;
+    headers['Idempotency-Key'] = options.idempotencyKey;
   }
 
   let response: Response;
@@ -110,10 +103,9 @@ async function request<T>(
     response = await fetch(`/api${path}`, {
       method: options.method ?? 'GET',
       headers,
-      body:
-        options.body !== undefined
-          ? JSON.stringify(options.body)
-          : undefined
+      body: options.body !== undefined
+        ? JSON.stringify(options.body)
+        : undefined
     });
   } catch {
     throw new ApiError(
@@ -123,19 +115,17 @@ async function request<T>(
     );
   }
 
-  // Handle successful responses without content
   if (response.status === 204) {
     return undefined as T;
   }
 
-  const text = await response.text();
-
-  
-let data: unknown;
-
+  const responseText = await response.text();
+  let data: unknown;
 
   try {
-    data = text ? JSON.parse(text) : null;
+    data = responseText
+      ? JSON.parse(responseText)
+      : null;
   } catch {
     throw new ApiError(
       response.status,
@@ -144,45 +134,44 @@ let data: unknown;
     );
   }
 
-  // Handle API errors
+  if (!response.ok) {
+    let code = 'API_ERROR';
+    let message = `Request failed (${response.status})`;
 
-if (!response.ok) {
-  let code = 'API_ERROR';
-  let message = `Request failed (${response.status})`;
-
-  if (
-    data !== null &&
-    typeof data === 'object' &&
-    'error' in data
-  ) {
-    const error = data.error;
-
-    if (error !== null && typeof error === 'object') {
-      if ('code' in error && typeof error.code === 'string') {
-        code = error.code;
-      }
+    if (
+      data !== null &&
+      typeof data === 'object' &&
+      'error' in data
+    ) {
+      const error = data.error;
 
       if (
-        'message' in error &&
-        typeof error.message === 'string'
+        error !== null &&
+        typeof error === 'object'
       ) {
-        message = error.message;
+        if (
+          'code' in error &&
+          typeof error.code === 'string'
+        ) {
+          code = error.code;
+        }
+
+        if (
+          'message' in error &&
+          typeof error.message === 'string'
+        ) {
+          message = error.message;
+        }
       }
     }
+
+    throw new ApiError(response.status, code, message);
   }
-
-  throw new ApiError(response.status, code, message);
-}
-
 
   return data as T;
 }
 
-// ==========================================
 // AUTHENTICATION
-// ==========================================
-
-// LOGIN
 
 export function login(
   email: string,
@@ -197,8 +186,6 @@ export function login(
   });
 }
 
-// REGISTER STUDENT
-
 export function registerStudent(
   email: string,
   password: string
@@ -212,8 +199,6 @@ export function registerStudent(
     }
   });
 }
-
-// REGISTER TUTOR
 
 export function registerTutor(
   email: string,
@@ -231,27 +216,17 @@ export function registerTutor(
   });
 }
 
-// ==========================================
 // TUTOR ENDPOINTS
-// ==========================================
-
-// GET ALL TUTORS
 
 export function getTutors() {
   return request<Tutor[]>('/tutors');
 }
 
-// GET AVAILABLE TUTOR SLOTS
-
-export function getTutorSlots(
-  tutorId: string
-) {
+export function getTutorSlots(tutorId: string) {
   return request<Slot[]>(
     `/tutors/${encodeURIComponent(tutorId)}/slots`
   );
 }
-
-// CREATE TUTOR AVAILABILITY
 
 export function createTutorSlot(
   tutorId: string,
@@ -264,19 +239,12 @@ export function createTutorSlot(
     {
       method: 'POST',
       token,
-      body: {
-        startTime,
-        endTime
-      }
+      body: { startTime, endTime }
     }
   );
 }
 
-// ==========================================
 // APPOINTMENT ENDPOINTS
-// ==========================================
-
-// BOOK AN APPOINTMENT
 
 export function bookAppointment(
   slotId: string,
@@ -285,35 +253,24 @@ export function bookAppointment(
   token: string,
   idempotencyKey: string
 ) {
-  return request<BookingReceipt>(
-    '/appointments',
-    {
-      method: 'POST',
-      token,
-      idempotencyKey,
-      body: {
-        slotId,
-        topic,
-        notes
-      }
+  return request<BookingReceipt>('/appointments', {
+    method: 'POST',
+    token,
+    idempotencyKey,
+    body: {
+      slotId,
+      topic,
+      notes
     }
-  );
+  });
 }
 
-// GET MY APPOINTMENTS
-
-export function getMyAppointments(
-  token: string
-) {
+export function getMyAppointments(token: string) {
   return request<Appointment[]>(
     '/appointments',
-    {
-      token
-    }
+    { token }
   );
 }
-
-// CANCEL AN APPOINTMENT
 
 export function cancelAppointment(
   appointmentId: string,
@@ -324,6 +281,51 @@ export function cancelAppointment(
     {
       method: 'DELETE',
       token
+    }
+  );
+}
+
+// TUTOR MANAGEMENT ENDPOINTS
+
+// FIX: Returns the nested student.email field.
+export function listMyTutorAppointments(
+  token: string
+) {
+  return request<TutorAppointment[]>(
+    '/tutors/me/appointments',
+    { token }
+  );
+}
+
+export function cancelSlot(
+  token: string,
+  tutorId: string,
+  slotId: string
+) {
+  return request<void>(
+    `/tutors/${encodeURIComponent(tutorId)}/slots/${encodeURIComponent(slotId)}`,
+    {
+      method: 'DELETE',
+      token
+    }
+  );
+}
+
+export function updateSlot(
+  token: string,
+  tutorId: string,
+  slotId: string,
+  updates: {
+    startTime: string;
+    endTime: string;
+  }
+) {
+  return request<Slot>(
+    `/tutors/${encodeURIComponent(tutorId)}/slots/${encodeURIComponent(slotId)}`,
+    {
+      method: 'PATCH',
+      token,
+      body: updates
     }
   );
 }
