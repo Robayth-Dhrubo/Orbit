@@ -44,14 +44,83 @@ The operative requirement source for this run was the repository issues. No orig
 
 AI-generated changes were reviewed and exercised where recorded. This log does not itself certify passing tests or a delivered classroom presentation. Every teammate remains responsible for understanding and explaining the submitted code.
 
-## Azmain: issue #8 implementation record
+## Azmain — AI Collaboration Record (Phase 2 and Phase 3)
 
-This historical record describes AI-assisted work for the PostgreSQL/schema/repository task before full team integration. The handoff notes below describe the state at the original contribution.
-It is not a claim that Azmain independently wrote or has already reviewed every
-line. The implementation and explanations should be reviewed before the team
-submits its individual contribution statement.
+For both Phase 2 and Phase 3 of ORBIT, I worked with ChatGPT to develop, review, test, and document my assigned parts of the project. My main responsibilities involved the PostgreSQL database, migrations, repositories, transaction support, and deployment configuration.
 
-### Scope and existing work
+I used AI mainly to assist with implementation, troubleshooting, and reviewing code. I was involved in understanding the requirements, deciding what needed to be included, reviewing the results, working with the GitHub branches, performing local tests, and making sure my work could be integrated with the rest of the team.
+
+### Phase 2 — PostgreSQL Database and Repositories (Issue #8)
+
+#### 1. Database Schema and Design
+
+**AI assistance:** ChatGPT helped prepare the initial SQL migration and the database constraints for users, tutors, availability slots, appointments, and idempotency records. It also explained how primary keys, foreign keys, and constraints would work together.
+
+**My involvement and changes:** I worked through the database requirements and checked that the proposed structure matched our project. An important decision was to prevent overlapping tutor availability using a PostgreSQL exclusion constraint instead of only checking whether two slots started at the same time. We also kept the database work within the Phase 2 requirements and left the email notification tables for Phase 3.
+
+#### 2. Repository Functions and Transactions
+
+**AI assistance:** ChatGPT helped prepare repository functions for users, tutors, availability slots, appointments, and idempotency records. It also assisted with the shared transaction helper and row-locking support.
+
+**My involvement and changes:** I focused on making sure the database layer followed the project's existing structure rather than creating a separate implementation. We kept SQL operations in repositories and made the transaction helper reusable by the booking service. I also worked on understanding why transactions, rollback handling, and row locking were necessary to prevent inconsistent bookings.
+
+#### 3. Seed Data and Database Safety
+
+**AI assistance:** ChatGPT helped prepare the seed and reset scripts, including hashed passwords and repeatable demo data. During review, a problem was identified in the initial reset logic because it could remove a reserved slot before confirming its ownership.
+
+**My involvement and changes:** I continued with the safer approach, where ownership is checked before deleting any existing records. The corrected design also uses a transaction so that an unsuccessful reset does not leave the database partially changed. This was important because our demonstration needed to be repeatable without accidentally affecting unrelated records.
+
+#### 4. Testing and Team Integration
+
+**AI assistance:** ChatGPT helped prepare database tests covering constraints, transactions, overlapping availability, ownership, and persistence. It also helped adjust the booking tests to use the actual database migration instead of separate copied table definitions.
+
+**My involvement and changes:** I worked through the testing and integration requirements, prepared my changes for GitHub, and submitted my PostgreSQL work for team review through PR #10. I also coordinated the database responsibilities with the booking and API work assigned to the other members. Some initial checks were AI-assisted, so I treated full team integration as a separate verification step rather than assuming everything had already been tested.
+
+### Phase 3 — Database Migration and Deployment (Issue #23)
+
+#### 1. Migration 003 and Notification Outbox
+
+**Task given to ChatGPT (paraphrased):** Review Issue #23 and prepare the next database migration and database tests for cancelled availability and the notification outbox, without rewriting existing migrations or implementing the email worker.
+
+**AI assistance:** ChatGPT helped prepare Migration 003, which added `cancelled_at` to availability slots, updated the overlapping-slot constraint, and created the `notification_outbox` table. It also helped prepare the corresponding database tests.
+
+**My involvement and changes:** I reviewed the requirements and kept the implementation focused on my assigned database responsibilities. We preserved Migrations 001 and 002 because they were already part of the existing database history. I also made sure the migration supported the email worker without duplicating Yousef's responsibility for actually sending notifications. I applied the implementation to my branch and submitted it through PR #32.
+
+#### 2. Docker Configuration and Local Deployment
+
+**Task given to ChatGPT (paraphrased):** Configure the Phase 3 Docker services and help diagnose why PostgreSQL rejected the API connection during local startup, while preserving the existing database volume.
+
+**AI assistance:** ChatGPT helped prepare the Docker configuration, environment settings, and deployment instructions. During local testing, it also helped diagnose a PostgreSQL authentication error.
+
+**My involvement and changes:** I ran the Docker commands myself and investigated the error with ChatGPT. We found that the existing PostgreSQL volume was using a different password from the newly created `.env` file. I updated the database user's password instead of deleting the volume, because preserving the existing data was the safer solution.
+
+After correcting the configuration, I successfully started PostgreSQL, the API, and Mailpit. I kept the email worker out of this particular local test because its implementation was still on Yousef's separate branch.
+
+#### 3. Testing, Verification, and Debugging
+
+**Task given to ChatGPT (paraphrased):** Guide the local Docker smoke test, verify booking and idempotency persistence across API and PostgreSQL restarts, and distinguish infrastructure checks from full worker integration testing.
+
+**AI assistance:** ChatGPT guided me through checking the Docker configuration, API readiness, booking persistence, idempotency, and Mailpit. It also helped me interpret the errors and successful test results.
+
+**My involvement and changes:** I personally ran the verification script twice on my Mac. Both runs passed and confirmed that bookings and idempotency records remained saved after restarting the API and PostgreSQL containers.
+
+I also checked the Mailpit interface and confirmed that it returned HTTP 200. These tests helped me verify my database and deployment work locally. The complete email notification workflow still required the integration of Yousef's worker. The three-service test was therefore reported as a database/infrastructure check, not as proof of email delivery through the final four-service Compose stack.
+
+
+### Overall Reflection
+
+Using ChatGPT helped me complete technical tasks more efficiently, especially when working with PostgreSQL, Docker, database constraints, and testing.
+
+My involvement included interpreting the assignment requirements, deciding what changes were needed, working with the project branches, reviewing proposed solutions, resolving local setup problems, running verification tests, and revising the documentation.
+
+ChatGPT assisted with generating implementation code, preparing tests and suggesting fixes. I then worked with those outputs through the project's GitHub, testing, and documentation process.
+
+
+### Historical Phase 2 implementation record (retained for context)
+
+The following earlier notes are retained to preserve the original implementation history; they are not additional Phase 3 examples.
+
+#### Scope and existing work
 
 The baseline is Yousef's PR #9, commit
 `809d04de84fbb1814ef6aa82cc3f9054d64bb1fb`. Its booking/cancellation service,
@@ -61,7 +130,7 @@ shared database setup, demo seed/reset commands, and database acceptance tests.
 The existing transaction helper was extracted into a shared module with a
 compatibility re-export. The booking fixture now uses the real migration.
 
-### Representative AI collaboration
+#### Representative AI collaboration
 
 #### 1. Fit the data layer to the existing booking implementation
 
@@ -108,7 +177,7 @@ Validation status must be taken from the latest CI run for this branch. A
 TypeScript pass alone is not evidence that PostgreSQL behavior passed. Test JWTs
 in the booking harness are not Robayth's production authentication integration.
 
-### Original team integration handoff
+#### Original team integration handoff
 
 - Robayth: wire credential lookup/bcrypt comparison into authentication and align
   the published API/error contract; incorporate tested setup instructions.
