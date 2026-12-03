@@ -27,7 +27,7 @@ services:
       db:
         condition: service_healthy
     environment:
-      NODE_ENV: development
+      NODE_ENV: production
       PORT: "3000"
       DATABASE_URL: postgresql://orbit:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in the root .env file}@db:5432/orbit
       JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in the root .env file}
@@ -39,6 +39,39 @@ services:
       timeout: 6s
       start_period: 15s
       retries: 20
+
+  # Mailpit captures demo emails locally; SMTP is reachable only inside Compose.
+  mailpit:
+    image: axllent/mailpit:v1.34.1
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8025:8025"
+    healthcheck:
+      test: ["CMD", "/mailpit", "readyz"]
+      interval: 5s
+      timeout: 6s
+      start_period: 5s
+      retries: 20
+
+  # Task 2 supplies this worker; no Mailpit dependency lets it retry during an outage.
+  worker:
+    build:
+      context: .
+      dockerfile: apps/api/Dockerfile
+    command: ["npm", "run", "worker"]
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      NODE_ENV: production
+      DATABASE_URL: postgresql://orbit:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in the root .env file}@db:5432/orbit
+      SMTP_HOST: mailpit
+      SMTP_PORT: "1025"
+      MAIL_FROM: "${MAIL_FROM:-ORBIT <no-reply@orbit.test>}"
+      EMAIL_TIMEOUT_MS: "${EMAIL_TIMEOUT_MS:-5000}"
+      EMAIL_MAX_ATTEMPTS: "${EMAIL_MAX_ATTEMPTS:-6}"
+      WORKER_POLL_MS: "${WORKER_POLL_MS:-2000}"
 
 volumes:
   postgres_data:
