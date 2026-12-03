@@ -80,11 +80,15 @@ I used AI mainly to assist with implementation, troubleshooting, and reviewing c
 
 #### 1. Migration 003 and Notification Outbox
 
+**Task given to ChatGPT (paraphrased):** Review Issue #23 and prepare the next database migration and database tests for cancelled availability and the notification outbox, without rewriting existing migrations or implementing the email worker.
+
 **AI assistance:** ChatGPT helped prepare Migration 003, which added `cancelled_at` to availability slots, updated the overlapping-slot constraint, and created the `notification_outbox` table. It also helped prepare the corresponding database tests.
 
 **My involvement and changes:** I reviewed the requirements and kept the implementation focused on my assigned database responsibilities. We preserved Migrations 001 and 002 because they were already part of the existing database history. I also made sure the migration supported the email worker without duplicating Yousef's responsibility for actually sending notifications. I applied the implementation to my branch and submitted it through PR #32.
 
 #### 2. Docker Configuration and Local Deployment
+
+**Task given to ChatGPT (paraphrased):** Configure the Phase 3 Docker services and help diagnose why PostgreSQL rejected the API connection during local startup, while preserving the existing database volume.
 
 **AI assistance:** ChatGPT helped prepare the Docker configuration, environment settings, and deployment instructions. During local testing, it also helped diagnose a PostgreSQL authentication error.
 
@@ -94,11 +98,13 @@ After correcting the configuration, I successfully started PostgreSQL, the API, 
 
 #### 3. Testing, Verification, and Debugging
 
+**Task given to ChatGPT (paraphrased):** Guide the local Docker smoke test, verify booking and idempotency persistence across API and PostgreSQL restarts, and distinguish infrastructure checks from full worker integration testing.
+
 **AI assistance:** ChatGPT guided me through checking the Docker configuration, API readiness, booking persistence, idempotency, and Mailpit. It also helped me interpret the errors and successful test results.
 
 **My involvement and changes:** I personally ran the verification script twice on my Mac. Both runs passed and confirmed that bookings and idempotency records remained saved after restarting the API and PostgreSQL containers.
 
-I also checked the Mailpit interface and confirmed that it returned HTTP 200. These tests helped me verify my database and deployment work locally. The complete email notification workflow still required the integration of Yousef's worker.
+I also checked the Mailpit interface and confirmed that it returned HTTP 200. These tests helped me verify my database and deployment work locally. The complete email notification workflow still required the integration of Yousef's worker. The three-service test was therefore reported as a database/infrastructure check, not as proof of email delivery through the final four-service Compose stack.
 
 
 ### Overall Reflection
@@ -110,7 +116,11 @@ My involvement included interpreting the assignment requirements, deciding what 
 ChatGPT assisted with generating implementation code, preparing tests and suggesting fixes. I then worked with those outputs through the project's GitHub, testing, and documentation process.
 
 
-### Scope and existing work
+### Historical Phase 2 implementation record (retained for context)
+
+The following earlier notes are retained to preserve the original implementation history; they are not additional Phase 3 examples.
+
+#### Scope and existing work
 
 The baseline is Yousef's PR #9, commit
 `809d04de84fbb1814ef6aa82cc3f9054d64bb1fb`. Its booking/cancellation service,
@@ -120,7 +130,7 @@ shared database setup, demo seed/reset commands, and database acceptance tests.
 The existing transaction helper was extracted into a shared module with a
 compatibility re-export. The booking fixture now uses the real migration.
 
-### Representative AI collaboration
+#### Representative AI collaboration
 
 #### 1. Fit the data layer to the existing booking implementation
 
@@ -167,7 +177,7 @@ Validation status must be taken from the latest CI run for this branch. A
 TypeScript pass alone is not evidence that PostgreSQL behavior passed. Test JWTs
 in the booking harness are not Robayth's production authentication integration.
 
-### Original team integration handoff
+#### Original team integration handoff
 
 - Robayth: wire credential lookup/bcrypt comparison into authentication and align
   the published API/error contract; incorporate tested setup instructions.
