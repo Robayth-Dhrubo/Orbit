@@ -7,7 +7,7 @@
 <!-- REPORT TEXT START -->
 ## Data Model and Migrations
 
-ORBIT uses PostgreSQL as its main database to store user accounts, tutor information, availability slots, appointments, and booking-related records. The database uses UUID primary keys to identify records and foreign keys to maintain relationships between tables. This allows the application to store information consistently and preserve it even when the backend is restarted. [1]
+ORBIT uses PostgreSQL as its main database to store user accounts, tutor information, availability slots, appointments, and booking-related records. The main application tables use UUID primary keys to identify records and foreign keys to maintain relationships between tables; the migration history uses an integer version as its primary key. This allows the application to store information consistently and preserve it even when the backend is restarted. [1]
 
 The main database tables and their responsibilities are shown below.
 
@@ -27,7 +27,7 @@ For booking concurrency, Yousef's booking service uses PostgreSQL row locking wi
 
 We also support idempotency, which is important when users retry a booking request because of a network issue or repeated clicks. The `idempotency_records` table stores the request key, a fingerprint of the request, and the original response. If the same request is submitted again with the same key, the application can return the saved result instead of creating another appointment. [2]
 
-Database changes are managed using numbered SQL migrations. Migration 001 creates the original tables and constraints. Migration 002 adds validation rules for booking topics and notes, including maximum text lengths. The migration runner checks which migrations have already been applied and records their checksums. This prevents previously applied migration files from being changed accidentally. [1, 2]
+Database changes are managed using numbered SQL migrations. Migration 001 creates the original tables and constraints. Migration 002 adds validation rules for booking topics and notes, including maximum text lengths. The migration runner checks which migrations have already been applied and records their checksums. At startup, the runner rejects missing, reordered, or modified applied migrations rather than silently applying an inconsistent schema. [1, 2]
 
 For Phase 3, we introduced Migration 003 to support tutor slot cancellation and email notifications. This migration adds a nullable `cancelled_at` column to the `availability_slots` table. When a tutor cancels a slot, the original record remains stored, but the database allows another active slot to be created during that time. This is done by updating the overlap constraint so that it applies only to slots where `cancelled_at IS NULL`. [1, 3]
 
@@ -47,7 +47,7 @@ Mailpit is used as a local email testing service. It receives messages through S
 
 An important design decision was to keep the worker independent of Mailpit's availability. The worker requires PostgreSQL to be healthy, but it does not require Mailpit to be running before it can start. If Mailpit becomes unavailable, the worker can continue operating and retry the pending notifications according to its retry settings. [4, 5]
 
-The deployment uses environment variables for database credentials, JWT secrets, and email configuration rather than storing sensitive values directly in the application code. The worker configuration includes a 5-second email timeout, a maximum of six failed attempts, and a 2-second polling interval. [5]
+The deployment uses environment variables for database credentials, JWT secrets, and email configuration rather than storing sensitive values directly in the application code. Compose reads `POSTGRES_PASSWORD` and `JWT_SECRET` from the private root `.env` and supplies `DATABASE_URL` to the API and worker. The worker uses internal `SMTP_HOST=mailpit` and `SMTP_PORT=1025`; `MAIL_FROM`, `EMAIL_TIMEOUT_MS`, `EMAIL_MAX_ATTEMPTS`, and `WORKER_POLL_MS` configure delivery and retries. The worker configuration includes a 5-second email timeout, a maximum of six failed attempts, and a 2-second polling interval. [5]
 
 For data persistence, we configured a Docker volume named `postgres_data`. This volume stores PostgreSQL data independently of the application containers. As a result, users, appointments, and other saved records remain available after normal container restarts or recreation, as long as the volume is preserved. Mailpit's inbox does not use the same persistent storage. [5]
 
