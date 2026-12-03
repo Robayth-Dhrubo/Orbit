@@ -11,7 +11,7 @@ import {
   type AuthSession,
   type Tutor,
   type Slot,
-  type Appointment
+  type TutorAppointment
 } from './api';
 
 import {
@@ -32,14 +32,12 @@ function errorMessage(error: unknown): string {
     : 'An unexpected error occurred.';
 }
 
-// Convert an ISO date to a local datetime input value.
 function toLocalInput(iso: string): string {
   const date = new Date(iso);
 
   if (Number.isNaN(date.getTime())) return '';
 
-  const pad = (n: number) =>
-    String(n).padStart(2, '0');
+  const pad = (n: number) => String(n).padStart(2, '0');
 
   return (
     `${date.getFullYear()}-` +
@@ -53,14 +51,10 @@ function toLocalInput(iso: string): string {
 export default function TutorDashboard({
   session
 }: Props) {
-  // Tutor profile
   const [tutors, setTutors] = useState<Tutor[]>([]);
-  const [fallbackTutorId, setFallbackTutorId] =
-    useState('');
+  const [fallbackTutorId, setFallbackTutorId] = useState('');
   const [profileError, setProfileError] = useState('');
 
-  // New server: obtain profile ID from login.
-  // Old server: show fallback dropdown.
   const tutorId =
     session.user.tutorProfileId || fallbackTutorId;
 
@@ -68,35 +62,29 @@ export default function TutorDashboard({
     tutor => tutor.id === tutorId
   );
 
-  // Tutor availability
   const [slots, setSlots] = useState<Slot[]>([]);
-  const [loadingSlots, setLoadingSlots] =
-    useState(true);
+  const [loadingSlots, setLoadingSlots] = useState(true);
   const [slotsError, setSlotsError] = useState('');
 
-  // Booked sessions
+  // FIX: Use TutorAppointment instead of Appointment.
   const [appointments, setAppointments] =
-    useState<Appointment[]>([]);
-  const [loadingBookings, setLoadingBookings] =
-    useState(true);
-  const [bookingsError, setBookingsError] =
-    useState('');
+    useState<TutorAppointment[]>([]);
 
-  // Publish form
+  const [loadingBookings, setLoadingBookings] = useState(true);
+  const [bookingsError, setBookingsError] = useState('');
+
   const [startTime, setStartTime] = useState('');
   const [endTime, setEndTime] = useState('');
 
-  // Edit form
   const [editingSlotId, setEditingSlotId] =
     useState<string | null>(null);
+
   const [editStart, setEditStart] = useState('');
   const [editEnd, setEditEnd] = useState('');
 
-  // Inline cancellation confirmation
   const [confirmSlotId, setConfirmSlotId] =
     useState<string | null>(null);
 
-  // Request status
   const [saving, setSaving] = useState(false);
   const [busySlotId, setBusySlotId] =
     useState<string | null>(null);
@@ -106,9 +94,7 @@ export default function TutorDashboard({
 
   const canChange = !saving && busySlotId === null;
 
-  // ==========================================
   // LOAD TUTOR PROFILES
-  // ==========================================
 
   useEffect(() => {
     let active = true;
@@ -128,9 +114,7 @@ export default function TutorDashboard({
     };
   }, []);
 
-  // ==========================================
-  // LOAD SLOTS AND BOOKINGS
-  // ==========================================
+  // LOAD SLOTS AND BOOKED APPOINTMENTS
 
   useEffect(() => {
     if (!tutorId) return;
@@ -174,30 +158,23 @@ export default function TutorDashboard({
     };
   }, [tutorId, session.token]);
 
-  // ==========================================
-  // OLD SERVER FALLBACK
-  // ==========================================
+  // FALLBACK FOR OLDER BACKENDS
 
   function chooseProfile(id: string) {
     setFallbackTutorId(id);
     setSlots([]);
     setAppointments([]);
-
     setLoadingSlots(true);
     setLoadingBookings(true);
-
     setSlotsError('');
     setBookingsError('');
     setError('');
     setSuccess('');
-
     setEditingSlotId(null);
     setConfirmSlotId(null);
   }
 
-  // ==========================================
-  // REFRESH BOTH PANELS
-  // ==========================================
+  // REFRESH SLOTS AND BOOKINGS
 
   async function refreshBoth() {
     if (!tutorId) return;
@@ -214,24 +191,18 @@ export default function TutorDashboard({
       setSlots(slotResult.value);
       setSlotsError('');
     } else {
-      setSlotsError(
-        errorMessage(slotResult.reason)
-      );
+      setSlotsError(errorMessage(slotResult.reason));
     }
 
     if (bookingResult.status === 'fulfilled') {
       setAppointments(bookingResult.value);
       setBookingsError('');
     } else {
-      setBookingsError(
-        errorMessage(bookingResult.reason)
-      );
+      setBookingsError(errorMessage(bookingResult.reason));
     }
   }
 
-  // ==========================================
   // DATE VALIDATION
-  // ==========================================
 
   function validateDates(
     startValue: string,
@@ -258,9 +229,7 @@ export default function TutorDashboard({
     return null;
   }
 
-  // ==========================================
-  // CREATE AVAILABILITY
-  // ==========================================
+  // PUBLISH AVAILABILITY
 
   async function handleCreateSlot(
     event: FormEvent<HTMLFormElement>
@@ -272,10 +241,7 @@ export default function TutorDashboard({
     setError('');
     setSuccess('');
 
-    const validation = validateDates(
-      startTime,
-      endTime
-    );
+    const validation = validateDates(startTime, endTime);
 
     if (validation) {
       setError(validation);
@@ -292,10 +258,7 @@ export default function TutorDashboard({
         session.token
       );
 
-      setSuccess(
-        'Slot published successfully.'
-      );
-
+      setSuccess('Slot published successfully.');
       setStartTime('');
       setEndTime('');
 
@@ -307,44 +270,32 @@ export default function TutorDashboard({
     }
   }
 
-  // ==========================================
   // OPEN EDIT FORM
-  // ==========================================
 
   function beginEditing(slot: Slot) {
     setEditingSlotId(slot.id);
     setEditStart(toLocalInput(slot.startTime));
     setEditEnd(toLocalInput(slot.endTime));
-
     setConfirmSlotId(null);
     setError('');
     setSuccess('');
   }
 
-  // ==========================================
-  // UPDATE EXISTING SLOT
-  // ==========================================
+  // SAVE EDITED SLOT
 
   async function handleEditSlot(
     event: FormEvent<HTMLFormElement>
   ) {
     event.preventDefault();
 
-    if (
-      !tutorId ||
-      !editingSlotId ||
-      !canChange
-    ) {
+    if (!tutorId || !editingSlotId || !canChange) {
       return;
     }
 
     setError('');
     setSuccess('');
 
-    const validation = validateDates(
-      editStart,
-      editEnd
-    );
+    const validation = validateDates(editStart, editEnd);
 
     if (validation) {
       setError(validation);
@@ -360,10 +311,8 @@ export default function TutorDashboard({
         tutorId,
         slotId,
         {
-          startTime:
-            new Date(editStart).toISOString(),
-          endTime:
-            new Date(editEnd).toISOString()
+          startTime: new Date(editStart).toISOString(),
+          endTime: new Date(editEnd).toISOString()
         }
       );
 
@@ -372,23 +321,16 @@ export default function TutorDashboard({
 
       await refreshBoth();
     } catch (err) {
-      // Displays backend errors, including HTTP 409.
       setError(errorMessage(err));
     } finally {
       setBusySlotId(null);
     }
   }
 
-  // ==========================================
   // CANCEL SLOT
-  // ==========================================
 
   async function handleConfirmCancel() {
-    if (
-      !tutorId ||
-      !confirmSlotId ||
-      !canChange
-    ) {
+    if (!tutorId || !confirmSlotId || !canChange) {
       return;
     }
 
@@ -399,11 +341,7 @@ export default function TutorDashboard({
     setBusySlotId(slotId);
 
     try {
-      await cancelSlot(
-        session.token,
-        tutorId,
-        slotId
-      );
+      await cancelSlot(session.token, tutorId, slotId);
 
       setConfirmSlotId(null);
       setEditingSlotId(null);
@@ -412,7 +350,6 @@ export default function TutorDashboard({
         'Slot cancelled. If it was booked, the student will be emailed.'
       );
 
-      // Refresh both open slots and booked sessions.
       await refreshBoth();
     } catch (err) {
       setError(errorMessage(err));
@@ -421,9 +358,7 @@ export default function TutorDashboard({
     }
   }
 
-  // ==========================================
-  // INLINE CONFIRMATION UI
-  // ==========================================
+  // CANCELLATION CONFIRMATION
 
   function renderCancelConfirmation(slotId: string) {
     if (confirmSlotId !== slotId) {
@@ -446,10 +381,8 @@ export default function TutorDashboard({
     return (
       <div>
         <p>
-          <strong>Cancel this slot?</strong>
-          {' '}
-          The student will be emailed if the
-          slot is already booked.
+          <strong>Cancel this slot?</strong>{' '}
+          The student will be emailed if the slot is already booked.
         </p>
 
         <div
@@ -463,9 +396,7 @@ export default function TutorDashboard({
             className="button-danger"
             type="button"
             disabled={!canChange}
-            onClick={() =>
-              void handleConfirmCancel()
-            }
+            onClick={() => void handleConfirmCancel()}
           >
             {busySlotId === slotId
               ? 'Cancelling...'
@@ -476,9 +407,7 @@ export default function TutorDashboard({
             className="button-quiet"
             type="button"
             disabled={!canChange}
-            onClick={() =>
-              setConfirmSlotId(null)
-            }
+            onClick={() => setConfirmSlotId(null)}
           >
             Keep
           </button>
@@ -487,16 +416,10 @@ export default function TutorDashboard({
     );
   }
 
-  // Only display active bookings.
   const bookedSessions = appointments.filter(
     appointment =>
-      appointment.status.toLowerCase() ===
-      'confirmed'
+      appointment.status.toLowerCase() === 'confirmed'
   );
-
-  // ==========================================
-  // PAGE UI
-  // ==========================================
 
   return (
     <section className="tutor-dashboard">
@@ -526,10 +449,7 @@ export default function TutorDashboard({
           <h2>Publish a slot</h2>
 
           {profileError && (
-            <p
-              className="notice notice-error"
-              role="alert"
-            >
+            <p className="notice notice-error" role="alert">
               {profileError}
             </p>
           )}
@@ -537,8 +457,7 @@ export default function TutorDashboard({
           {session.user.tutorProfileId ? (
             <p className="hint">
               Signed in as{' '}
-              {selectedTutor?.displayName ||
-                session.user.email}.
+              {selectedTutor?.displayName || session.user.email}.
               Your profile is selected automatically.
             </p>
           ) : (
@@ -559,19 +478,15 @@ export default function TutorDashboard({
                 </option>
 
                 {tutors.map(tutor => (
-                  <option
-                    key={tutor.id}
-                    value={tutor.id}
-                  >
+                  <option key={tutor.id} value={tutor.id}>
                     {tutor.displayName}
                   </option>
                 ))}
               </select>
 
               <p className="hint">
-                This dropdown is only for older
-                servers. The API still verifies
-                that the profile belongs to you.
+                This dropdown is only for older servers.
+                The API still verifies that the profile belongs to you.
               </p>
             </div>
           )}
@@ -580,10 +495,7 @@ export default function TutorDashboard({
             <form onSubmit={handleCreateSlot}>
               <div className="field-row">
                 <div className="field">
-                  <label htmlFor="startTime">
-                    Starts
-                  </label>
-
+                  <label htmlFor="startTime">Starts</label>
                   <input
                     id="startTime"
                     type="datetime-local"
@@ -596,10 +508,7 @@ export default function TutorDashboard({
                 </div>
 
                 <div className="field">
-                  <label htmlFor="endTime">
-                    Ends
-                  </label>
-
+                  <label htmlFor="endTime">Ends</label>
                   <input
                     id="endTime"
                     type="datetime-local"
@@ -617,9 +526,7 @@ export default function TutorDashboard({
                 type="submit"
                 disabled={!canChange}
               >
-                {saving
-                  ? 'Publishing...'
-                  : 'Publish slot'}
+                {saving ? 'Publishing...' : 'Publish slot'}
               </button>
             </form>
           )}
@@ -631,8 +538,7 @@ export default function TutorDashboard({
 
           {!tutorId && (
             <p className="muted">
-              Select your tutor profile
-              to see available slots.
+              Select your tutor profile to see available slots.
             </p>
           )}
 
@@ -643,10 +549,7 @@ export default function TutorDashboard({
           )}
 
           {slotsError && (
-            <p
-              className="notice notice-error"
-              role="alert"
-            >
+            <p className="notice notice-error" role="alert">
               {slotsError}
             </p>
           )}
@@ -656,8 +559,7 @@ export default function TutorDashboard({
             !slotsError &&
             slots.length === 0 && (
               <p className="muted">
-                Nothing open yet.
-                Publish your first slot.
+                Nothing open yet. Publish your first slot.
               </p>
             )}
 
@@ -681,8 +583,7 @@ export default function TutorDashboard({
                       key={slot.id}
                       style={{
                         padding: '14px 0',
-                        borderBottom:
-                          '1px solid var(--line)'
+                        borderBottom: '1px solid var(--line)'
                       }}
                     >
                       <p>
@@ -708,9 +609,7 @@ export default function TutorDashboard({
                                 type="datetime-local"
                                 value={editStart}
                                 onChange={event =>
-                                  setEditStart(
-                                    event.target.value
-                                  )
+                                  setEditStart(event.target.value)
                                 }
                                 required
                               />
@@ -728,9 +627,7 @@ export default function TutorDashboard({
                                 type="datetime-local"
                                 value={editEnd}
                                 onChange={event =>
-                                  setEditEnd(
-                                    event.target.value
-                                  )
+                                  setEditEnd(event.target.value)
                                 }
                                 required
                               />
@@ -788,9 +685,7 @@ export default function TutorDashboard({
                             </button>
                           )}
 
-                          {renderCancelConfirmation(
-                            slot.id
-                          )}
+                          {renderCancelConfirmation(slot.id)}
                         </div>
                       )}
                     </li>
@@ -821,10 +716,7 @@ export default function TutorDashboard({
         )}
 
         {bookingsError && (
-          <p
-            className="notice notice-error"
-            role="alert"
-          >
+          <p className="notice notice-error" role="alert">
             {bookingsError}
           </p>
         )}
@@ -853,16 +745,13 @@ export default function TutorDashboard({
                   key={appointment.appointmentId}
                   style={{
                     padding: '16px 0',
-                    borderBottom:
-                      '1px solid var(--line)'
+                    borderBottom: '1px solid var(--line)'
                   }}
                 >
                   <p>
                     <strong>
                       {appointment.startTime
-                        ? formatDay(
-                            appointment.startTime
-                          )
+                        ? formatDay(appointment.startTime)
                         : 'Session date unavailable'}
                     </strong>
 
@@ -870,44 +759,35 @@ export default function TutorDashboard({
                       appointment.endTime && (
                         <>
                           {' — '}
-                          {formatTime(
-                            appointment.startTime
-                          )}
+                          {formatTime(appointment.startTime)}
                           {' to '}
-                          {formatTime(
-                            appointment.endTime
-                          )}
+                          {formatTime(appointment.endTime)}
                         </>
                       )}
                   </p>
 
+                  {/* FIX: Read nested student.email. */}
                   <p>
-                    <strong>Student:</strong>
-                    {' '}
-                    {appointment.studentEmail ||
+                    <strong>Student:</strong>{' '}
+                    {appointment.student?.email ||
                       'Email not provided'}
                   </p>
 
                   <p>
-                    <strong>Topic:</strong>
-                    {' '}
+                    <strong>Topic:</strong>{' '}
                     {appointment.topic}
                   </p>
 
                   <p>
-                    <strong>Notes:</strong>
-                    {' '}
+                    <strong>Notes:</strong>{' '}
                     {appointment.notes || 'None'}
                   </p>
 
                   <p>
-                    <strong>Status:</strong>
-                    {' '}Booked
+                    <strong>Status:</strong> Booked
                   </p>
 
-                  {renderCancelConfirmation(
-                    appointment.slotId
-                  )}
+                  {renderCancelConfirmation(appointment.slotId)}
                 </li>
               ))}
             </ul>
