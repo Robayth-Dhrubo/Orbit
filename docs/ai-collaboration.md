@@ -63,7 +63,7 @@ compatibility re-export. The booking fixture now uses the real migration.
 
 ### Representative AI collaboration
 
-#### 1. Fit the data layer to the existing booking implementation
+1. Fit the data layer to the existing booking implementation
 
 Request: implement the PostgreSQL work assigned in #8 and keep it compatible
 with the connected teammates' work.
@@ -78,7 +78,7 @@ migrations, but issue #8 explicitly excludes those final-phase additions.
 This implementation contains only the initial Phase 2 migration. Overlap safety
 uses a database exclusion constraint rather than a unique start time.
 
-#### 2. Review the repeatable demo reset
+2. Review the repeatable demo reset
 
 Request: create Student A, Student B, a tutor, two future slots, and 20 race
 accounts, with hashed passwords and a repeatable seed/reset sequence.
@@ -93,7 +93,7 @@ rollback, and preservation of the unrelated slot, booking, and retry record.
 Normal seeding preserves bookings; explicit reset removes only fixture-owned
 work. Each account receives its own salted bcrypt hash.
 
-#### 3. Test the migration that teammates will actually use
+3. Test the migration that teammates will actually use
 
 Request: verify the database invariants and compatibility with Yousef's booking
 work using PostgreSQL, including rollback, locking, ownership, and repeatable setup.
@@ -107,6 +107,27 @@ and verify owner scoping and overlapping intervals with different start times.
 Validation status must be taken from the latest CI run for this branch. A
 TypeScript pass alone is not evidence that PostgreSQL behavior passed. Test JWTs
 in the booking harness are not Robayth's production authentication integration.
+
+## Mehjabin Rahman Mowrin — AI Collaboration Log
+
+1. REST API Implementation
+- Prompt: Help implementing six REST API endpoints using Express and TypeScript.
+- AI Assistance: Suggested routes, controllers, validation, and error handling.
+- Changes: Adapted the idea to implement the code into the existing architecture and integrated authentication and database components.
+- Verification: The functionality was evaluated through the team's API and integration testing workflow.
+
+2. Concurrency and Booking Conflicts
+-Prompt: How to prevent double-booking during simultaneous requests?
+- AI Assistance: Explained the idea of PostgreSQL locking, unique constraints, and conflict handling.
+- Changes: Applied the guidance to understand backend concurrency requirements.
+- Verification: The recorded concurrency test produced one successful booking and nineteen rejected requests from twenty simultaneous booking attempts. I also tested a booking conflict using two student sessions.
+
+3. Feature Selection and Planning
+- Prompt: Suggest suitable features for the ORBIT Tutor Appointment Booking System that would improve usability and remain achievable within the project's scope.
+- AI Assistance: Recommended tutor search, filtering, sorting, appointment statistics, and tutor management.
+- Changes: Reviewed the suggested features and implemented tutor search, availability filtering, sorting, appointment statistics, and tutor management interface improvements using React and TypeScript.
+- Verification: Manually tested new features and confirmed existing booking functionality remained operational.
+
 
 ### Original team integration handoff
 
