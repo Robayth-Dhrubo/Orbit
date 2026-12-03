@@ -1,12 +1,22 @@
-# ORBIT — Phase 2
+# ORBIT — Tutoring Appointment Platform
 
-ORBIT is a tutoring appointment REST service for **SOEN 387, Fall 2026**. The November 12 milestone covers a running Express/TypeScript API, JWT authentication, PostgreSQL persistence, a published OpenAPI contract, and concurrency-safe booking.
+ORBIT is a student-built tutoring appointment platform created for **SOEN 387, Fall 2026**. Students can find tutors, book and manage appointments; tutors can publish and manage their availability and view booked sessions. The product combines a React web client with a TypeScript REST API, PostgreSQL, and an asynchronous email worker.
 
-The milestone scope is recorded in [issue #4](https://github.com/Robayth-Dhrubo/Orbit/issues/4) and its four implementation tasks. The [demonstration guide](docs/demo.md) walks through the full booking workflow.
+## Features
 
-## Run Phase 2
+- Student and tutor registration and sign-in with role-based access.
+- Tutor directory, availability timetable, and booking flow.
+- Atomic, idempotent booking: simultaneous requests cannot confirm two students for one slot.
+- Student appointment history with tutor and time details.
+- Tutor controls to publish, edit, and cancel slots, and view their booked sessions.
+- Transactional email notifications for bookings and cancellations, with retries and a local Mailpit inbox.
+- OpenAPI contract, health/readiness endpoints, migrations, and Docker Compose setup.
 
-Use Docker Compose to start the API and PostgreSQL together. From the repository root, copy the example environment file and replace `POSTGRES_PASSWORD` and `JWT_SECRET` in `.env` with locally generated values. Use a URL-safe password and a signing secret of at least 32 bytes.
+## Run locally
+
+Requirements: Docker Engine with Docker Compose. Node.js 22 or newer is needed to run the web client and test suite.
+
+From the repository root, create a local environment file and replace the example database password and JWT secret with private values:
 
 ```sh
 cp .env.example .env
@@ -14,11 +24,28 @@ docker compose up --build -d --wait
 curl -fsS http://localhost:3000/ready
 ```
 
-The API applies the SQL migrations at startup. Open [API documentation](http://localhost:3000/docs) or [OpenAPI YAML](http://localhost:3000/openapi.yaml). If you change `ORBIT_API_PORT`, use that port in the URLs. For demo accounts, restart checks, and setup without the API container, see the [Compose guide](docs/setup/docker.md) and [database setup](docs/setup/database.md).
+Compose starts PostgreSQL, the API, Mailpit, and the email worker. The API applies migrations during startup. The API listens on port 3000, API documentation is at http://localhost:3000/docs, and Mailpit's captured-email inbox is at http://localhost:8025. Keep `.env` private; it is ignored by Git. Change `ORBIT_API_PORT` or `ORBIT_DB_PORT` in `.env` if a default port is already in use.
 
-## Test and demo
+To run the web client, open a second terminal at the repository root:
 
-To run the suite from the repository root, use Node.js 22+ and a separate disposable PostgreSQL 17 database with schema-creation permission and `btree_gist` available.
+```sh
+npm --prefix apps/web ci
+npm --prefix apps/web run dev
+```
+
+Open http://localhost:5173. Vite forwards `/api` requests to the local API at `http://localhost:3000`.
+
+Stop the services without deleting the database volume:
+
+```sh
+docker compose stop
+```
+
+For environment settings, demo data, email-outage walkthroughs, and database setup, see the [Docker Compose guide](docs/setup/docker.md) and [database guide](docs/setup/database.md).
+
+## Test
+
+The full API suite needs Node.js 22+ and a **disposable PostgreSQL 17 test database** with schema-creation permission and the `btree_gist` extension available. Set `TEST_DATABASE_URL` to that database, then run:
 
 ```sh
 npm --prefix apps/api ci
@@ -26,98 +53,64 @@ export TEST_DATABASE_URL='postgresql://USER:PASSWORD@127.0.0.1:5432/orbit_test'
 npm run test:phase2
 ```
 
-The suite validates TypeScript and OpenAPI and exercises authentication, role and ownership checks, real PostgreSQL persistence, idempotency, and two booking races. Run `npm run test:race` for a standalone race. Each run sends 20 concurrent requests and expects one HTTP 201, nineteen HTTP 409 responses, and one confirmed appointment in PostgreSQL.
+The suite checks TypeScript, OpenAPI, service and HTTP behavior, authentication, contract compatibility, migrations, database constraints, tutor-slot operations, notifications, integration flows, and concurrent booking. `npm run test:race` runs the 20-request booking race independently. See the [demonstration guide](docs/demo.md) for a repeatable booking and concurrency walkthrough.
 
-`test:phase2` runs these `apps/api` commands in order; each can also be run on its own from `apps/api`:
+## API overview
 
-| Command | Purpose |
+| Method | Route | Purpose |
+|---|---|---|
+| `POST` | `/auth/register`, `/auth/login` | Register or authenticate a student or tutor |
+| `GET` | `/tutors` | Browse tutor profiles |
+| `GET` | `/tutors/{tutorId}/slots` | List future available slots |
+| `POST` | `/tutors/{tutorId}/slots` | Publish an availability slot as its owner |
+| `GET` | `/tutors/me/appointments` | List the signed-in tutor's booked sessions |
+| `PATCH` | `/tutors/{tutorId}/slots/{slotId}` | Edit an unbooked slot |
+| `DELETE` | `/tutors/{tutorId}/slots/{slotId}` | Cancel a slot and notify a booked student |
+| `POST` | `/appointments` | Book a slot with an `Idempotency-Key` |
+| `GET` | `/appointments` | View the signed-in student's appointments |
+| `DELETE` | `/appointments/{appointmentId}` | Cancel the student's own appointment |
+
+Tutor IDs are profile IDs, distinct from user IDs. Protected operations use `Authorization: Bearer <token>`. API responses use timezone-aware ISO 8601 timestamps in UTC. Booking locks and rechecks the slot in a transaction; a partial unique index also prevents multiple confirmed appointments for one slot. Repeating the same booking with the same idempotency key and input replays the saved response. The published backward-compatible API contract is [OpenAPI 0.3.0](openapi.yaml).
+
+## Technology and architecture
+
+- **Web:** React 19, TypeScript, Vite.
+- **API:** Node.js 22+, Express 5, TypeScript.
+- **Data:** PostgreSQL 17, SQL migrations, `pg`.
+- **Authentication:** bcrypt password hashing and signed JWT bearer tokens.
+- **Email:** PostgreSQL transactional outbox, background worker, Nodemailer, and Mailpit for local capture.
+- **Delivery:** Docker Compose and GitHub Actions.
+
+```text
+React web client
+       | HTTP / JWT
+Express routes and services
+       | transactions / repositories
+PostgreSQL ── notification_outbox ──> email worker ── SMTP ──> Mailpit
+```
+
+The booking service and tutor slot cancellation share the same PostgreSQL row lock. Email jobs are written in the booking transaction and delivered afterward by the worker, so SMTP outages do not block bookings. Delivery retries use bounded exponential backoff; jobs that exhaust their attempts remain visible in the outbox for review.
+
+## Project structure
+
+```text
+apps/api/       Express API, email worker, tests, and scripts
+apps/web/       React + Vite client
+database/       Ordered SQL migrations
+docs/           Setup, demo, and collaboration documentation
+docs/report/    Phase 3 report sections and validation evidence
+openapi.yaml    Published API contract
+compose.yaml    Local PostgreSQL, API, worker, and Mailpit services
+scripts/        Compose verification
+```
+
+## Founding team
+
+| Founder | Main contribution |
 |---|---|
-| `typecheck` | API TypeScript validation |
-| `validate:openapi` | Published OpenAPI validity |
-| `test:team` | Core service and HTTP tests in `test/core` |
-| `test:auth` | Credentials, tokens and public auth response checks |
-| `test:contract` | Contract and response conformance |
-| `test:database` | Real migrations, seed/reset, constraints and repositories |
-| `test:readiness` | Liveness versus database readiness |
-| `test:booking` | Atomic booking, cancellation, replay and rollback |
-| `test:integration` | Full application against real PostgreSQL and JWT middleware |
-| `test:race` | Twenty distinct students compete for a fresh slot |
+| Robayth Shahrin Dhrubo | Authentication, tutor API, integration, and release documentation |
+| Mehjabin Rahman Mowrin | Core API and React web client |
+| Azmain | PostgreSQL data layer, migrations, and deployment configuration |
+| Yousef Bisharah | Atomic booking, concurrency tests, and email notification worker |
 
-Follow the [short demo](docs/demo.md) for the full booking workflow.
-
-## Documentation
-
-- [Docker Compose setup](docs/setup/docker.md): API and PostgreSQL startup, readiness and restart checks.
-- [Database setup](docs/setup/database.md): local PostgreSQL, running the API without Docker, migrations, seed and reset.
-- [Demonstration guide](docs/demo.md): repeatable login, booking, authorization and concurrency demo.
-- [AI collaboration log](docs/ai-collaboration.md): Robayth's and Azmain's records of AI-assisted work.
-
-## Web client
-
-`apps/web` is a small React + Vite client for exercising the API by hand: register or log in, browse tutors and slots, book and cancel as a student, and publish availability as a tutor. With the API running on port 3000:
-
-```sh
-npm --prefix apps/web ci
-npm --prefix apps/web run dev
-```
-
-Open http://localhost:5173. The dev server forwards `/api` requests to `http://localhost:3000`.
-
-## Repository layout
-
-```text
-apps/api/      Express/TypeScript service, tests and scripts
-apps/web/      React + Vite test client
-database/      ordered SQL migrations
-docs/          setup guides, demo script and AI collaboration logs
-openapi.yaml   published API contract
-compose.yaml   API + PostgreSQL for local runs
-scripts/       Compose verification script
-```
-
-## API
-
-| Method | Route | Access / result |
-|---|---|---|
-| POST | `/auth/register` | Student or tutor registration; tutors include `displayName` |
-| POST | `/auth/login` | Credentials produce a signed, expiring JWT |
-| GET | `/tutors` | Public tutor directory |
-| GET | `/tutors/{tutorId}/slots` | Public future, unoccupied slots |
-| POST | `/tutors/{tutorId}/slots` | Owning tutor only; rejects past/overlapping intervals |
-| POST | `/appointments` | Student JWT and `Idempotency-Key`; confirms an available slot |
-| GET | `/appointments` | Authenticated student's own appointment history |
-| DELETE | `/appointments/{appointmentId}` | Owner only; safe to repeat |
-
-Tutor IDs are **profile IDs**, distinct from user IDs. Requests and responses use camelCase, UUIDs and timezone-aware ISO 8601 timestamps; returned times are UTC. Protected operations use `Authorization: Bearer <token>`. Error responses use `{ "error": { "code", "message", "correlationId" } }`; `X-Request-Id` provides the request identifier.
-
-Booking returns `201` with `appointmentId`, `slotId` and `status`. The same user/key/input replays the original response. Reusing a key for different input returns `409 IDEMPOTENCY_CONFLICT`; another student booking an occupied slot receives `409 SLOT_ALREADY_BOOKED`. Cancellation returns `204`, including an owner's retry. Unknown or other-owned appointment IDs return `404` without revealing ownership. A cancelled slot is available again, while its historical appointment remains in PostgreSQL.
-
-## Architecture
-
-```text
-HTTP routes/controllers → domain services → repositories → PostgreSQL
-                                ↓
-                      atomic booking transaction
-```
-
-- `apps/api/src/team-api/`: Mehjabin's canonical tutor/appointment controllers, routes, and service interfaces.
-- `apps/api/src/auth/`: registration/login, password hashing, JWT verification and trusted identity.
-- `apps/api/src/integration/`: adapters connecting the core services to concrete repositories and atomic operations.
-- `apps/api/src/appointments/`: Yousef's atomic booking/cancellation, idempotency and PostgreSQL repository.
-- `apps/api/src/users/`, `src/tutors/`, `src/database/`: Azmain's data layer, migration/seed support and shared transactions.
-- `database/migrations/`: ordered, checksum-checked schema migrations.
-- `apps/api/test/`: integrated, database and security checks; `test/core/` retains the core service and HTTP tests.
-- `openapi.yaml`: published API contract.
-
-No controller contains SQL. Booking serializes the authenticated user/operation/key, locks the requested slot using `SELECT … FOR UPDATE`, rechecks availability, inserts the appointment and stored response, then commits on the same connection. Cancellation takes the same slot lock. A partial unique index independently enforces one confirmed appointment per slot. A PostgreSQL exclusion constraint prevents overlapping availability, including concurrent publication from separate API instances. External services are not called while a booking lock is held.
-
-## Team and integration
-
-| Contributor | Phase 2 responsibility | Source branch |
-|---|---|---|
-| Robayth | Authentication, authorization, OpenAPI, documentation, integration | `6-authentication`, `integration/phase2-20261112` |
-| Mehjabin | Core REST controllers and domain services | `feature/core-booking-api` |
-| Azmain | PostgreSQL schema, repositories, migrations and seed/setup | `feature/8-postgresql-data-layer` |
-| Yousef | Atomic booking, locking, idempotency and race tests | `feature/5-atomic-booking` |
-
-The runnable API is under `apps/api`. The [AI collaboration log](docs/ai-collaboration.md) records Robayth’s and Azmain’s AI-assisted work.
+The [AI collaboration log](docs/ai-collaboration.md) records each contributor's AI-assisted work. Additional material: [Docker setup](docs/setup/docker.md), [database setup](docs/setup/database.md), [demo guide](docs/demo.md), and [Phase 3 report evidence](docs/report/member2-validation.md).

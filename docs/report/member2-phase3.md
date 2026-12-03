@@ -2,7 +2,7 @@
 
 **Contributor:** Azmain (`azmainj26`) · **Prepared:** December 2, 2026.
 
-**Assembly note for Robayth:** These are the three sections assigned to Azmain in [Issue #22](https://github.com/Robayth-Dhrubo/Orbit/issues/22). They form one contribution to the team's 5–7-page report. The schema and deployment description includes [PR #32](https://github.com/Robayth-Dhrubo/Orbit/pull/32); email behavior additionally requires Yousef's [PR #31](https://github.com/Robayth-Dhrubo/Orbit/pull/31), and tutor cancellation requires Robayth's [PR #28](https://github.com/Robayth-Dhrubo/Orbit/pull/28). These PRs were still open when checked. Use the report text below after integrating the relevant work, and retain the stated limitations. Detailed evidence and contribution boundaries are in [Member 2 validation](member2-validation.md).
+**Assembly note:** These are the three sections assigned to Azmain in [Issue #22](https://github.com/Robayth-Dhrubo/Orbit/issues/22). They form one contribution to the team's final report. The implementation and email work from [PR #32](https://github.com/Robayth-Dhrubo/Orbit/pull/32), [PR #31](https://github.com/Robayth-Dhrubo/Orbit/pull/31), and tutor-slot work from [PR #28](https://github.com/Robayth-Dhrubo/Orbit/pull/28) are now integrated on `main`. The evidence below retains the exact revisions and limits of the checks performed; see [Member 2 validation](member2-validation.md).
 
 <!-- REPORT TEXT START -->
 ## Data Model and Migrations
@@ -76,7 +76,7 @@ test -f .env || cp .env.example .env
 
 For a fresh database, the example `POSTGRES_PASSWORD` and `JWT_SECRET` values must be replaced with secure values. Existing database credentials should be preserved when reusing an existing PostgreSQL volume. The `.env` file contains private configuration and should not be committed to GitHub. [5]
 
-After the complete Phase 3 code, including the email worker, has been integrated, the backend services can be started using:
+Start the complete Phase 3 stack, including the email worker, using:
 
 ```bash
 docker compose up --build -d --wait
@@ -91,14 +91,6 @@ curl -i http://127.0.0.1:3000/ready
 ```
 
 A successful result returns HTTP 200 with `{"status":"ready"}`.
-
-If the email-worker code has not yet been integrated, the database, API, and Mailpit can instead be started using:
-
-```bash
-docker compose up --build -d --wait db api mailpit
-```
-
-This starts the available infrastructure without attempting to run the unfinished worker. Email delivery through the worker is not available in this setup. [5]
 
 The React frontend runs separately. From the project root, the following commands install its dependencies and start the development server:
 

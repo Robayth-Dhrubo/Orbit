@@ -4,3 +4,8 @@ node_modules/
 !.env.example
 dist/
 .DS_Store
+
+# Keep the submission report local for upload outside Git.
+docs/report/final-report.html
+docs/report/final-report.pdf
+docs/report/evidence/orbit-login.png
