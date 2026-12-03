@@ -3,6 +3,7 @@
  * ORBIT Tutor Routes
  *
  * GET /tutors
+ * GET /tutors/me/appointments
  * GET /tutors/:tutorId/slots
  * POST /tutors/:tutorId/slots
  *
@@ -47,6 +48,16 @@ export function createTutorRoutes(
   router.get(
     '/',
     controller.getTutors
+  );
+
+  // GET /tutors/me/appointments
+  // Protected endpoint: the signed-in tutor's booked sessions.
+  // Registered before the /:tutorId routes so "me" is never
+  // treated as a tutor identifier.
+  router.get(
+    '/me/appointments',
+    requireAuth,
+    controller.getMyAppointments
   );
 
   // GET /tutors/:tutorId/slots
