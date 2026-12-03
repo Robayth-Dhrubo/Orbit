@@ -1,4 +1,4 @@
-name: Orbit Phase 2 checks
+name: Orbit API and Compose checks
 
 on:
   push:
@@ -9,6 +9,8 @@ on:
       - database/**
       - openapi.yaml
       - compose.yaml
+      - .env.example
+      - scripts/verify-compose.mjs
       - README.md
       - docs/**
       - .github/workflows/orbit-booking-checks.yml
@@ -74,10 +76,16 @@ jobs:
         with:
           node-version: 22
           package-manager-cache: false
-      - name: Build and start PostgreSQL plus API
-        run: docker compose up --build -d --wait
+      # Task 1 can pass before Task 2 adds the npm worker command.
+      - name: Build and start PostgreSQL, API and Mailpit
+        run: docker compose up --build -d --wait db api mailpit
+      - name: Check the Mailpit web inbox
+        run: curl --fail --silent --show-error --max-time 10 http://127.0.0.1:8025/ --output /dev/null
       - name: Check readiness, booking persistence and both container restarts
         run: node scripts/verify-compose.mjs --already-up
+      - name: Show service logs if a smoke check fails
+        if: failure()
+        run: docker compose logs --no-color --tail=100 db api mailpit
       - name: Stop containers without deleting persistent volumes
         if: always()
         run: docker compose down --remove-orphans
