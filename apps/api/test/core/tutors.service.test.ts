@@ -77,6 +77,15 @@ function mockRepository(): TutorRepository {
     findTutorByUserId: async userId =>
       userId === ownerId ? tutor : null,
 
+    cancelSlot: async () => 'cancelled',
+
+    rescheduleSlot: async (id, slot, start, end) => ({
+      id: slot,
+      tutorId: id,
+      startTime: start.toISOString(),
+      endTime: end.toISOString()
+    }),
+
     findBookedSessions: async id =>
       id === tutorId
         ? [{
@@ -326,4 +335,57 @@ test('A tutor account without a profile gets 404, not someone else\'s sessions',
     () => service.getMyBookedSessions({ userId: otherId, role: 'tutor' }),
     { statusCode: 404, code: 'TUTOR_NOT_FOUND' }
   );
+});
+
+const someSlotId = '7a1f2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d';
+
+test('Only the owning tutor can cancel or edit a slot', async () => {
+  const repo = mockRepository();
+  let touched = false;
+  repo.cancelSlot = async () => { touched = true; return 'cancelled'; };
+  repo.rescheduleSlot = async () => { touched = true; return 'booked'; };
+  const service = createTutorService(repo);
+
+  for (const user of [
+    { userId: otherId, role: 'student' as const },
+    { userId: otherId, role: 'tutor' as const },
+  ]) {
+    await assert.rejects(() => service.cancelSlot(user, tutorId, someSlotId), { statusCode: 403, code: 'FORBIDDEN' });
+    await assert.rejects(() => service.updateSlot(user, tutorId, someSlotId, futureDates()), { statusCode: 403, code: 'FORBIDDEN' });
+  }
+  // The checks happen before the database is touched.
+  assert.equal(touched, false);
+});
+
+test('Slot cancel and edit reject malformed identifiers and bodies', async () => {
+  const service = createTutorService(mockRepository());
+  const owner = { userId: ownerId, role: 'tutor' as const };
+  await assert.rejects(() => service.cancelSlot(owner, tutorId, 'not-a-uuid'), { statusCode: 400, code: 'INVALID_SLOT_ID' });
+  await assert.rejects(() => service.updateSlot(owner, tutorId, someSlotId, { ...futureDates(), extra: 1 }), { statusCode: 400, code: 'INVALID_REQUEST' });
+  await assert.rejects(() => service.updateSlot(owner, tutorId, someSlotId, {
+    startTime: '2020-01-01T10:00:00Z', endTime: '2020-01-01T11:00:00Z',
+  }), { statusCode: 400, code: 'INVALID_START_TIME' });
+});
+
+test('Slot cancel and edit outcomes map to documented errors', async () => {
+  const owner = { userId: ownerId, role: 'tutor' as const };
+  const repo = mockRepository();
+  const service = createTutorService(repo);
+
+  repo.cancelSlot = async () => 'already_cancelled';
+  await service.cancelSlot(owner, tutorId, someSlotId);
+  repo.cancelSlot = async () => 'not_found';
+  await assert.rejects(() => service.cancelSlot(owner, tutorId, someSlotId), { statusCode: 404, code: 'SLOT_NOT_FOUND' });
+  repo.cancelSlot = async () => 'started';
+  await assert.rejects(() => service.cancelSlot(owner, tutorId, someSlotId), { statusCode: 409, code: 'SLOT_STARTED' });
+
+  for (const [result, status, code] of [
+    ['not_found', 404, 'SLOT_NOT_FOUND'],
+    ['started', 409, 'SLOT_STARTED'],
+    ['booked', 409, 'SLOT_BOOKED'],
+    ['overlap', 409, 'SLOT_OVERLAP'],
+  ] as const) {
+    repo.rescheduleSlot = async () => result;
+    await assert.rejects(() => service.updateSlot(owner, tutorId, someSlotId, futureDates()), { statusCode: status, code });
+  }
 });

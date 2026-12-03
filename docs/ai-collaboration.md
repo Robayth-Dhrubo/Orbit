@@ -185,3 +185,11 @@ in the booking harness are not Robayth's production authentication integration.
 - Yousef: review compatibility and rerun the race through the combined team API.
 - Azmain: review these files and the explanation, and record the verified branch
   and tests accurately in the contribution statement.
+
+## Yousef Bisharah (Phase 3)
+
+1. I asked Codex to test two workers picking up the same email. It used `Promise.withResolvers()`, which our TypeScript setup rejected. Codex switched to regular promises so the test could hold the first worker in place and check that the second one skipped the email.
+
+2. I asked Codex to test what happens if the worker stops mid-send. The test failed because Node returned an extra `undefined` with the acknowledgement. Codex changed the assertion to check the message itself. The rerun showed that the worker saved the retry before exiting.
+
+3. I asked Codex to test the email feature while the migration was pending. It passed locally with a temporary schema, but CI failed because `cancelled_at` was missing. We kept the temporary schema out of the PR and documented which migration it needed.
