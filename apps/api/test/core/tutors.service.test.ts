@@ -72,7 +72,22 @@ function mockRepository(): TutorRepository {
       tutorId: id,
       startTime: start.toISOString(),
       endTime: end.toISOString()
-    })
+    }),
+
+    findTutorByUserId: async userId =>
+      userId === ownerId ? tutor : null,
+
+    findBookedSessions: async id =>
+      id === tutorId
+        ? [{
+          appointmentId: '6f1c1f3e-8f7a-4c1e-9b1a-2a0d6c3e4f51',
+          slotId: exampleSlot().id,
+          ...futureDates(),
+          status: 'confirmed' as const,
+          topic: 'Limits',
+          student: { email: 'student@orbit.test' }
+        }]
+        : []
   };
 }
 
@@ -281,4 +296,34 @@ test('Availability forwards verified ownership to the atomic repository insert',
   };
   await createTutorService(repo).createAvailability({ userId: ownerId, role: 'tutor' }, tutorId, futureDates());
   assert.equal(owner, ownerId);
+});
+
+test('Booked sessions are only available to tutors', async () => {
+  const service = createTutorService(mockRepository());
+  await assert.rejects(
+    () => service.getMyBookedSessions({ userId: otherId, role: 'student' }),
+    { statusCode: 403, code: 'FORBIDDEN' }
+  );
+});
+
+test('Booked sessions come from the profile the signed-in tutor owns', async () => {
+  const repo = mockRepository();
+  let requestedProfile: string | undefined;
+  const find = repo.findBookedSessions;
+  repo.findBookedSessions = async id => {
+    requestedProfile = id;
+    return find(id);
+  };
+  const sessions = await createTutorService(repo).getMyBookedSessions({ userId: ownerId, role: 'tutor' });
+  assert.equal(requestedProfile, tutorId);
+  assert.equal(sessions.length, 1);
+  assert.equal(sessions[0].student.email, 'student@orbit.test');
+});
+
+test('A tutor account without a profile gets 404, not someone else\'s sessions', async () => {
+  const service = createTutorService(mockRepository());
+  await assert.rejects(
+    () => service.getMyBookedSessions({ userId: otherId, role: 'tutor' }),
+    { statusCode: 404, code: 'TUTOR_NOT_FOUND' }
+  );
 });

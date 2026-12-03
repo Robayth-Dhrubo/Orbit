@@ -33,6 +33,18 @@ export interface AvailabilitySlot {
   endTime: string;
 }
 
+// A confirmed session on one of the tutor's own slots (contract 0.3.0)
+export interface TutorAppointment {
+  appointmentId: string;
+  slotId: string;
+  startTime: string;
+  endTime: string;
+  status: 'confirmed';
+  topic: string;
+  notes?: string;
+  student: { email: string };
+}
+
 // Repository interface
 // Azmain's functions will be connected later.
 export interface TutorRepository {
@@ -60,6 +72,16 @@ export interface TutorRepository {
     endTime: Date,
     ownerUserId: string
   ): Promise<AvailabilitySlot | null>;
+
+  // The tutor profile owned by this user account, if any.
+  findTutorByUserId(
+    userId: string
+  ): Promise<Tutor | null>;
+
+  // Confirmed upcoming sessions on this tutor's slots.
+  findBookedSessions(
+    tutorId: string
+  ): Promise<TutorAppointment[]>;
 }
 
 // Consistent service errors
@@ -268,9 +290,47 @@ export function createTutorService(
     return newSlot;
   }
 
+  /**
+   * GET /tutors/me/appointments
+   * The signed-in tutor's own booked sessions.
+   *
+   * The tutor is identified only from the verified token,
+   * never from a request parameter, so a tutor cannot ask
+   * for another tutor's sessions.
+   */
+  async function getMyBookedSessions(
+    user: AuthenticatedUser
+  ) {
+
+    // Step 1: Only tutors have booked sessions
+    if (user.role !== 'tutor') {
+      throw new TutorServiceError(
+        403,
+        'FORBIDDEN',
+        'Only tutors can view their booked sessions'
+      );
+    }
+
+    // Step 2: Find the profile this account owns
+    const tutor =
+      await repository.findTutorByUserId(user.userId);
+
+    if (!tutor) {
+      throw new TutorServiceError(
+        404,
+        'TUTOR_NOT_FOUND',
+        'Tutor profile not found'
+      );
+    }
+
+    // Step 3: Sessions on that profile's slots only
+    return repository.findBookedSessions(tutor.id);
+  }
+
   return {
     getAllTutors,
     getAvailableSlots,
-    createAvailability
+    createAvailability,
+    getMyBookedSessions
   };
 }
