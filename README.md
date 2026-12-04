@@ -98,9 +98,17 @@ PostgreSQL ── notification_outbox ──> email worker ── SMTP ──> M
 
 The booking service and tutor slot cancellation share the same PostgreSQL row lock. Email jobs are written in the booking transaction and delivered afterward by the worker, so SMTP outages do not block bookings. Delivery retries use bounded exponential backoff (up to 6 total failed attempts by default); jobs that exhaust their attempts are marked `failed` for human inspection and safe re-queuing via `npm run emails:recover`.
 
+### Online deployment (Railway — optional bonus)
+
+ORBIT is also deployed online on **Railway** (deployed December 3, 2026, from `main` using `apps/api/Dockerfile` with repository root build context):
+
+- **Public API (HTTPS):** https://api-production-9ff86af0.up.railway.app (`/health`, `/ready`, `/docs`)
+- **Protected Mailpit Inbox (HTTPS, Basic Auth):** https://mailpit-production-926efad8.up.railway.app
+- **Services:** `Postgres` (private with persistent volume), `api` (`NODE_ENV=production`, `DATABASE_URL`, `JWT_SECRET`, `RAILWAY_DOCKERFILE_PATH`, `PORT`), `worker` (private, `npm run worker`, internal `SMTP_HOST`, `SMTP_PORT=1025`, `MAIL_FROM`, `EMAIL_TIMEOUT_MS`, `EMAIL_MAX_ATTEMPTS`, `WORKER_POLL_MS`), and `mailpit` (`axllent/mailpit:v1.34.1`, `MP_UI_AUTH` protecting `:8025`, internal SMTP on `:1025`).
+
 ### Known limitations
 
-- Docker Compose and Mailpit provide a local demonstration environment rather than public HTTPS hosting or a commercial SMTP provider.
+- Mailpit is a test capture inbox (not a commercial SMTP provider), and the React web client runs locally via Vite unless hosted separately.
 - SMTP provides at-least-once delivery: reusing a deterministic `Message-ID` helps downstream deduplication, but a crash between SMTP acceptance and updating `status = 'sent'` can still resend a message.
 - `/ready` checks PostgreSQL connectivity and required migrations (`001`–`004`), intentionally decoupled from SMTP/worker availability so bookings succeed during email outages.
 
