@@ -79,6 +79,11 @@ test("readiness requires migration 003 and the notification schema", {
     assert.equal((await fetch(`${base}/health`)).status, 200);
     await fixture.pool.query("ALTER TABLE availability_slots RENAME COLUMN temporarily_unavailable_cancelled_at TO cancelled_at");
     await expectReady(true);
+
+    await fixture.pool.query("ALTER TABLE appointments RENAME COLUMN booked_starts_at TO temporarily_unavailable_booked_starts_at");
+    await expectReady(false);
+    await fixture.pool.query("ALTER TABLE appointments RENAME COLUMN temporarily_unavailable_booked_starts_at TO booked_starts_at");
+    await expectReady(true);
   } finally {
     try {
       await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()));

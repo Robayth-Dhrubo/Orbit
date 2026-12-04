@@ -19,6 +19,7 @@
     "dev": "node --env-file=.env --import tsx --watch src/server.ts",
     "start": "node --env-file=.env --import tsx src/server.ts",
     "worker": "node --import tsx src/worker/email-worker.ts",
+    "emails:recover": "node --import tsx scripts/recover-failed-emails.ts",
     "test:auth": "tsx --test test/auth.test.ts",
     "test:integration": "tsx --test test/integration.test.ts",
     "test:contract": "tsx --test test/contract.test.ts",

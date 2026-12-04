@@ -102,7 +102,7 @@ export interface TutorRepository {
     slotId: string,
     startTime: Date,
     endTime: Date
-  ): Promise<AvailabilitySlot | 'not_found' | 'started' | 'booked' | 'overlap'>;
+  ): Promise<AvailabilitySlot | 'not_found' | 'started' | 'booked' | 'overlap' | 'past_start'>;
 }
 
 // Consistent service errors
@@ -434,6 +434,10 @@ export function createTutorService(
 
     if (result === 'started') {
       throw new TutorServiceError(409, 'SLOT_STARTED', 'This slot has already started');
+    }
+
+    if (result === 'past_start') {
+      throw new TutorServiceError(400, 'INVALID_START_TIME', 'Availability must start in the future');
     }
 
     if (result === 'booked') {

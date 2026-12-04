@@ -1,6 +1,23 @@
-import type { PoolClient } from "pg";
+import type { Pool, PoolClient } from "pg";
 
 export type NotificationKind = "booking_confirmed" | "booking_cancelled" | "slot_cancelled";
+
+export type FailedOutboxNotification = {
+  id: string;
+  kind: NotificationKind;
+  recipient_email: string;
+  appointment_id: string;
+  attempts: number;
+  last_error: string | null;
+  created_at: Date;
+};
+
+export type RequeuedOutboxNotification = {
+  id: string;
+  kind: NotificationKind;
+  recipient_email: string;
+  appointment_id: string;
+};
 
 export type OutboxNotification = {
   id: string;
@@ -73,4 +90,38 @@ export async function markGivenUp(client: PoolClient, id: string, error: string)
      WHERE id = $1`,
     [id, error],
   );
+}
+
+/** Operator recovery helper: list permanently failed outbox jobs for human inspection. */
+export async function listFailedNotifications(
+  db: Pool | PoolClient,
+  limit = 50,
+): Promise<FailedOutboxNotification[]> {
+  const { rows } = await db.query<FailedOutboxNotification>(
+    `SELECT id, kind, recipient_email, appointment_id, attempts, last_error, created_at
+     FROM notification_outbox
+     WHERE status = 'failed'
+     ORDER BY created_at DESC, id
+     LIMIT $1`,
+    [limit],
+  );
+  return rows;
+}
+
+/**
+ * Operator recovery helper: requeue a permanently failed notification row in place.
+ * Keeping the same row UUID preserves the original deterministic Message-ID (<id@orbit.local>).
+ */
+export async function requeueFailedNotification(
+  db: Pool | PoolClient,
+  id: string,
+): Promise<RequeuedOutboxNotification | undefined> {
+  const { rows } = await db.query<RequeuedOutboxNotification>(
+    `UPDATE notification_outbox
+     SET status = 'pending', attempts = 0, next_attempt_at = now(), last_error = NULL
+     WHERE id = $1 AND status = 'failed'
+     RETURNING id, kind, recipient_email, appointment_id`,
+    [id],
+  );
+  return rows[0];
 }

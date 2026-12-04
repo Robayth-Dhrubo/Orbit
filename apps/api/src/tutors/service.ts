@@ -12,13 +12,14 @@ import { enqueueNotification } from "../notifications/outbox.js";
 import {
   type AvailabilitySlot,
   cancelConfirmedAppointmentOnSlot,
+  isFutureDatabaseTime,
   lockTutorSlot,
   markSlotCancelled,
   updateSlotTimes,
 } from "./repository.js";
 
 export type CancelSlotResult = "cancelled" | "already_cancelled" | "not_found" | "started";
-export type RescheduleSlotResult = AvailabilitySlot | "not_found" | "started" | "booked" | "overlap";
+export type RescheduleSlotResult = AvailabilitySlot | "not_found" | "started" | "booked" | "overlap" | "past_start";
 
 export async function cancelTutorSlot(pool: Pool, tutorId: string, slotId: string): Promise<CancelSlotResult> {
   return inTransaction(pool, async client => {
@@ -51,6 +52,8 @@ export async function rescheduleTutorSlot(
       const slot = await lockTutorSlot(client, tutorId, slotId);
       if (!slot || slot.cancelled) return "not_found";
       if (slot.started) return "started";
+      // Re-verify the proposed new start time against PostgreSQL's clock after acquiring the lock.
+      if (!await isFutureDatabaseTime(client, startsAt)) return "past_start";
       // A booked session can't move under the student; cancel it instead.
       if (slot.booked) return "booked";
       return updateSlotTimes(client, slotId, startsAt, endsAt);

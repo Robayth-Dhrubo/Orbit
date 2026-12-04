@@ -13,6 +13,7 @@ export function registerReadinessRoute(app: Express, pool: Pool): void {
           EXISTS (SELECT 1 FROM schema_migrations WHERE version = 1 AND name = '001_initial.sql')
           AND EXISTS (SELECT 1 FROM schema_migrations WHERE version = 2 AND name = '002_booking_payload_bounds.sql')
           AND EXISTS (SELECT 1 FROM schema_migrations WHERE version = 3 AND name = '003_phase3_notifications.sql')
+          AND EXISTS (SELECT 1 FROM schema_migrations WHERE version = 4 AND name = '004_preserve_appointment_slot_times.sql')
           AND to_regclass('users') IS NOT NULL
           AND to_regclass('tutor_profiles') IS NOT NULL
           AND to_regclass('availability_slots') IS NOT NULL
@@ -23,6 +24,11 @@ export function registerReadinessRoute(app: Express, pool: Pool): void {
             SELECT 1 FROM pg_attribute
             WHERE attrelid = to_regclass('availability_slots')
               AND attname = 'cancelled_at' AND NOT attisdropped
+          )
+          AND EXISTS (
+            SELECT 1 FROM pg_attribute
+            WHERE attrelid = to_regclass('appointments')
+              AND attname = 'booked_starts_at' AND NOT attisdropped
           )
         ) AS ready
       `);

@@ -82,6 +82,13 @@ test("real PostgreSQL migration, repositories, and transactions", { timeout: 900
   // migration runner can prove that an existing Phase 2 database upgrades safely.
   async function reconstructPhase2Schema() {
     await inTransaction(pool, async client => {
+      await client.query(`
+        ALTER TABLE appointments
+          DROP CONSTRAINT IF EXISTS appointments_booked_window_valid,
+          DROP COLUMN IF EXISTS booked_starts_at,
+          DROP COLUMN IF EXISTS booked_ends_at
+      `);
+      await client.query("DELETE FROM schema_migrations WHERE version = 4");
       await client.query("DROP TABLE notification_outbox");
       await client.query(`
         ALTER TABLE availability_slots
@@ -98,7 +105,8 @@ test("real PostgreSQL migration, repositories, and transactions", { timeout: 900
 
   await t.test("initializes an empty schema and safely repeats migration", async () => {
     assert.deepEqual(fixture.applied, [
-      "001_initial.sql", "002_booking_payload_bounds.sql", "003_phase3_notifications.sql",
+      "001_initial.sql", "002_booking_payload_bounds.sql",
+      "003_phase3_notifications.sql", "004_preserve_appointment_slot_times.sql",
     ]);
     assert.deepEqual(await migrate(pool), []);
     const { rows } = await pool.query<{ table_name: string }>(
@@ -110,7 +118,7 @@ test("real PostgreSQL migration, repositories, and transactions", { timeout: 900
       "schema_migrations", "tutor_profiles", "users",
     ]);
     const { rows: history } = await pool.query("SELECT version, name, checksum FROM schema_migrations ORDER BY version");
-    assert.equal(history.length, 3);
+    assert.equal(history.length, 4);
     assert.equal(history[0].version, 1);
     assert.equal(history[0].name, "001_initial.sql");
     assert.match(history[0].checksum, /^[0-9a-f]{64}$/);
@@ -120,6 +128,9 @@ test("real PostgreSQL migration, repositories, and transactions", { timeout: 900
     assert.equal(history[2].version, 3);
     assert.equal(history[2].name, "003_phase3_notifications.sql");
     assert.match(history[2].checksum, /^[0-9a-f]{64}$/);
+    assert.equal(history[3].version, 4);
+    assert.equal(history[3].name, "004_preserve_appointment_slot_times.sql");
+    assert.match(history[3].checksum, /^[0-9a-f]{64}$/);
   });
 
   await t.test("upgrades the initial schema without deleting data and rolls back invalid legacy payloads", async () => {
@@ -131,14 +142,23 @@ test("real PostgreSQL migration, repositories, and transactions", { timeout: 900
     const { profile } = await tutor();
     const student = await user();
     const slot = await createSlot(pool, { tutorId: profile.id, ...interval() });
-    const receipt = await inTransaction(pool, client => insertBooking(client, student.id, {
-      slotId: slot.id, topic: " ", notes: "Existing notes must survive the upgrade",
-    }));
+    const receipt = await inTransaction(pool, async client => {
+      const { rows } = await client.query<{ appointmentId: string; slotId: string; status: "confirmed" }>(
+        "INSERT INTO appointments (student_id, slot_id, topic, notes, status) " +
+          "VALUES ($1, $2, $3, $4, 'confirmed') RETURNING id AS \"appointmentId\", slot_id AS \"slotId\", status",
+        [student.id, slot.id, " ", "Existing notes must survive the upgrade"],
+      );
+      return rows[0];
+    });
     await assert.rejects(migrate(pool), databaseError("23514", "appointments_topic_bounds"));
     assert.equal((await pool.query("SELECT version FROM schema_migrations")).rowCount, 1);
     assert.equal((await findOwnedAppointment(pool, student.id, receipt.appointmentId))?.topic, " ");
     await pool.query("UPDATE appointments SET topic = 'Legacy booking' WHERE id = $1", [receipt.appointmentId]);
-    assert.deepEqual(await migrate(pool), ["002_booking_payload_bounds.sql", "003_phase3_notifications.sql"]);
+    assert.deepEqual(await migrate(pool), [
+      "002_booking_payload_bounds.sql",
+      "003_phase3_notifications.sql",
+      "004_preserve_appointment_slot_times.sql",
+    ]);
     const preserved = await findOwnedAppointment(pool, student.id, receipt.appointmentId);
     assert.equal(preserved?.topic, "Legacy booking");
     assert.equal(preserved?.notes, "Existing notes must survive the upgrade");
@@ -159,7 +179,11 @@ test("real PostgreSQL migration, repositories, and transactions", { timeout: 900
     const student = await user();
     const slot = await createSlot(pool, { tutorId: profile.id, ...interval() });
     const receipt = await inTransaction(pool, async client => {
-      const body = await insertBooking(client, student.id, { slotId: slot.id, topic: "Before Phase 3" });
+      const { rows: [body] } = await client.query<{ appointmentId: string; slotId: string; status: "confirmed" }>(
+        "INSERT INTO appointments (student_id, slot_id, topic, notes, status) " +
+          "VALUES ($1, $2, $3, NULL, 'confirmed') RETURNING id AS \"appointmentId\", slot_id AS \"slotId\", status",
+        [student.id, slot.id, "Before Phase 3"],
+      );
       await saveBookingResponse(client, student.id, "phase2-upgrade", "f".repeat(64), { status: 201, body });
       return body;
     });
@@ -171,7 +195,16 @@ test("real PostgreSQL migration, repositories, and transactions", { timeout: 900
       "SELECT * FROM idempotency_records WHERE user_id = $1", [student.id],
     )).rows;
 
-    assert.deepEqual(await migrate(pool), ["003_phase3_notifications.sql"]);
+    assert.deepEqual(await migrate(pool), [
+      "003_phase3_notifications.sql",
+      "004_preserve_appointment_slot_times.sql",
+    ]);
+    const backfilled = (await pool.query(
+      "SELECT booked_starts_at, booked_ends_at FROM appointments WHERE id = $1",
+      [receipt.appointmentId],
+    )).rows[0];
+    assert.equal(backfilled.booked_starts_at.toISOString(), slot.startsAt);
+    assert.equal(backfilled.booked_ends_at.toISOString(), slot.endsAt);
     assert.deepEqual(await findOwnedAppointment(pool, student.id, receipt.appointmentId), originalBooking);
     assert.deepEqual(await findOwnedSlot(pool, account.id, slot.id), slot);
     assert.equal((await pool.query("SELECT cancelled_at FROM availability_slots WHERE id = $1", [slot.id])).rows[0].cancelled_at, null);

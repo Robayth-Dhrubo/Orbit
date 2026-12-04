@@ -6,6 +6,7 @@ on:
   pull_request:
     paths:
       - apps/api/**
+      - apps/web/**
       - database/**
       - openapi.yaml
       - compose.yaml
@@ -58,6 +59,27 @@ jobs:
           TEST_DATABASE_URL: postgresql://orbit:orbit_test@127.0.0.1:${{ job.services.postgres.ports[5432] }}/orbit_test
         run: npm run test:phase2
 
+  web:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: apps/web
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+          package-manager-cache: false
+      - name: Install locked web dependencies
+        run: npm ci
+      - name: Lint and build React web client
+        run: npm run lint && npm run build
+
   compose-smoke:
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -76,16 +98,31 @@ jobs:
         with:
           node-version: 22
           package-manager-cache: false
-      # Task 1 can pass before Task 2 adds the npm worker command.
-      - name: Build and start PostgreSQL, API and Mailpit
-        run: docker compose up --build -d --wait db api mailpit
+      - name: Build and start PostgreSQL, API, email worker, and Mailpit
+        run: docker compose up --build -d --wait
       - name: Check the Mailpit web inbox
         run: curl --fail --silent --show-error --max-time 10 http://127.0.0.1:8025/ --output /dev/null
       - name: Check readiness, booking persistence and both container restarts
         run: node scripts/verify-compose.mjs --already-up
+      - name: Verify the email worker delivered the booking confirmation to Mailpit
+        run: |
+          node -e '
+            const deadline = Date.now() + 20000;
+            while (Date.now() < deadline) {
+              const res = await fetch("http://127.0.0.1:8025/api/v1/messages?limit=10");
+              const data = await res.json();
+              if ((data.messages || []).some(m => (m.Subject || "").includes("Your ORBIT session is booked"))) {
+                console.log("PASS: Email worker delivered booking confirmation to Mailpit");
+                process.exit(0);
+              }
+              await new Promise(r => setTimeout(r, 1000));
+            }
+            console.error("FAIL: Expected booking confirmation email in Mailpit");
+            process.exit(1);
+          '
       - name: Show service logs if a smoke check fails
         if: failure()
-        run: docker compose logs --no-color --tail=100 db api mailpit
+        run: docker compose logs --no-color --tail=100 db api worker mailpit
       - name: Stop containers without deleting persistent volumes
         if: always()
         run: docker compose down --remove-orphans

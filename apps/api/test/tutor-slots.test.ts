@@ -9,6 +9,7 @@ import type { AddressInfo } from "node:net";
 import { test } from "node:test";
 
 import { createOrbitApp } from "../src/app.js";
+import { rescheduleTutorSlot } from "../src/tutors/service.js";
 import { startDatabaseFixture } from "./database-fixture.js";
 
 const secret = "tutor-slot-test-secret-with-more-than-32-bytes";
@@ -130,6 +131,31 @@ test("tutors cancel and edit their own slots safely", { timeout: 180_000 }, asyn
     const refused = await call("PATCH", path, tutor.token, times());
     assert.equal(refused.status, 409);
     assert.equal(refused.body.error.code, "SLOT_BOOKED");
+  });
+
+  await t.test("preserves historical appointment times when a cancelled slot is later rescheduled and validates new start time under lock", async () => {
+    const slot = await publish(tutor);
+    const booked = await call("POST", "/appointments", student.token, { slotId: slot.id, topic: "History check" }, `hist-${slot.id}`);
+    assert.equal(booked.status, 201);
+    assert.equal((await call("DELETE", `/appointments/${booked.body.appointmentId}`, student.token)).status, 204);
+
+    // The slot is unbooked again, so the tutor can reschedule it to a new window.
+    const moved = times();
+    const patched = await call("PATCH", `/tutors/${tutorId}/slots/${slot.id}`, tutor.token, moved);
+    assert.equal(patched.status, 200);
+    assert.equal(patched.body.startTime, moved.startTime);
+
+    // The student's cancelled historical appointment must still show the originally booked time.
+    const mine = await call("GET", "/appointments", student.token);
+    const historical = mine.body.find((a: { appointmentId: string }) => a.appointmentId === booked.body.appointmentId);
+    assert.equal(historical.status, "cancelled");
+    assert.equal(historical.startTime, slot.startTime);
+    assert.equal(historical.endTime, slot.endTime);
+
+    // Rescheduling directly with a past proposed start time is also rejected after acquiring the slot lock.
+    const pastStart = new Date(Date.now() - 60_000);
+    const pastEnd = new Date(Date.now() + 3_540_000);
+    assert.equal(await rescheduleTutorSlot(pool, tutorId, slot.id, pastStart, pastEnd), "past_start");
   });
 
   await t.test("race: a student booking and the tutor cancelling the same slot never both win", async () => {

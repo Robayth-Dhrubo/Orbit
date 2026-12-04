@@ -4,7 +4,11 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { bookAppointment, cancelAppointment } from "../src/appointments/service.js";
 import { resetDemo, seedDemo } from "../src/database/seed.js";
 import type { NotificationEmail } from "../src/notifications/mailer.js";
-import { enqueueNotification } from "../src/notifications/outbox.js";
+import {
+  enqueueNotification,
+  listFailedNotifications,
+  requeueFailedNotification,
+} from "../src/notifications/outbox.js";
 import { processEmailBatch } from "../src/worker/email-worker.js";
 import { startBookingFixture } from "./booking-fixture.js";
 
@@ -257,4 +261,46 @@ test("tutor cancellation uses the shared outbox and demo reset clears only its o
     log: () => {},
   }), 2);
   assert.ok(deliveries.some(email => email.subject === "Your tutor cancelled your ORBIT session"));
+});
+
+test("operator recovery lists and requeues permanently failed emails while preserving Message-ID", async (t) => {
+  const { pool, book } = await fixtureFor(t);
+  await book();
+  await pool.query("UPDATE notification_outbox SET attempts = 5");
+
+  let failSend = true;
+  const deliveries: NotificationEmail[] = [];
+  const options = {
+    mailer: {
+      send: async (email: NotificationEmail) => {
+        deliveries.push(email);
+        if (failSend) throw Object.assign(new Error("SMTP down"), { code: "ETIMEDOUT" });
+      },
+    },
+    maxAttempts: 6,
+    log: () => {},
+  };
+
+  assert.equal(await processEmailBatch(pool, options), 1);
+  const failed = await listFailedNotifications(pool);
+  assert.equal(failed.length, 1);
+  assert.equal(failed[0].attempts, 6);
+  assert.equal(failed[0].last_error, "ETIMEDOUT");
+
+  const requeued = await requeueFailedNotification(pool, failed[0].id);
+  assert.ok(requeued);
+  assert.equal(requeued.id, failed[0].id);
+  assert.equal(await listFailedNotifications(pool).then(rows => rows.length), 0);
+  assert.equal(await requeueFailedNotification(pool, failed[0].id), undefined, "only failed rows can be requeued");
+
+  failSend = false;
+  assert.equal(await processEmailBatch(pool, options), 1);
+  assert.equal(deliveries.length, 2);
+  assert.equal(deliveries[1].messageId, deliveries[0].messageId, "requeued email must keep its original Message-ID");
+  assert.equal(deliveries[1].messageId, `<${failed[0].id}@orbit.local>`);
+
+  const { rows: [sent] } = await pool.query("SELECT status, attempts, sent_at FROM notification_outbox WHERE id = $1", [failed[0].id]);
+  assert.equal(sent.status, "sent");
+  assert.equal(sent.attempts, 0);
+  assert.ok(sent.sent_at instanceof Date);
 });

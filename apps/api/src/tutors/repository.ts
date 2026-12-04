@@ -182,6 +182,15 @@ export async function cancelConfirmedAppointmentOnSlot(
   return rows[0]?.id;
 }
 
+/** Checks that a proposed timestamp is still strictly in the future on the DB clock. */
+export async function isFutureDatabaseTime(client: PoolClient, timestamp: Date): Promise<boolean> {
+  const { rows } = await client.query<{ is_future: boolean }>(
+    "SELECT $1::timestamptz > clock_timestamp() AS is_future",
+    [timestamp],
+  );
+  return rows[0]?.is_future === true;
+}
+
 /** The overlap constraint raises SQLSTATE 23P01 if the new times clash with another active slot. */
 export async function updateSlotTimes(
   client: PoolClient,

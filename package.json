@@ -17,7 +17,8 @@
     "test:phase2": "npm --prefix apps/api run test:phase2",
     "db:migrate": "npm --prefix apps/api run db:migrate",
     "db:seed": "npm --prefix apps/api run db:seed",
-    "db:reset": "npm --prefix apps/api run db:reset"
+    "db:reset": "npm --prefix apps/api run db:reset",
+    "emails:recover": "npm --prefix apps/api run emails:recover"
   }
 }
 

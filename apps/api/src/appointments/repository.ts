@@ -55,8 +55,11 @@ export async function readLockedSlot(client: PoolClient, slotId: string) {
 
 export async function insertBooking(client: PoolClient, studentId: string, request: BookingRequest) {
   const { rows } = await client.query<BookingReceipt>(
-    "INSERT INTO appointments (student_id, slot_id, topic, notes, status) " +
-      "VALUES ($1, $2, $3, $4, 'confirmed') RETURNING id AS \"appointmentId\", slot_id AS \"slotId\", status",
+    "INSERT INTO appointments (student_id, slot_id, topic, notes, status, booked_starts_at, booked_ends_at) " +
+      "VALUES ($1, $2, $3, $4, 'confirmed', " +
+      "(SELECT starts_at FROM availability_slots WHERE id = $2), " +
+      "(SELECT ends_at FROM availability_slots WHERE id = $2)) " +
+      'RETURNING id AS "appointmentId", slot_id AS "slotId", status',
     [studentId, request.slotId, request.topic, request.notes ?? null],
   );
   return rows[0];
@@ -136,12 +139,14 @@ export type AppointmentWithSlot = AppointmentRecord & {
 export async function listOwnedAppointmentsWithSlot(db: Pool | PoolClient, studentId: string) {
   const { rows } = await db.query<AppointmentWithSlot>(
     'SELECT a.id AS "appointmentId", a.slot_id AS "slotId", a.student_id AS "studentId", ' +
-      'a.topic, a.notes, a.status, s.starts_at AS "startsAt", s.ends_at AS "endsAt", ' +
+      'a.topic, a.notes, a.status, ' +
+      'COALESCE(a.booked_starts_at, s.starts_at) AS "startsAt", ' +
+      'COALESCE(a.booked_ends_at, s.ends_at) AS "endsAt", ' +
       't.display_name AS "tutorDisplayName" ' +
       "FROM appointments a " +
       "JOIN availability_slots s ON s.id = a.slot_id " +
       "JOIN tutor_profiles t ON t.id = s.tutor_id " +
-      "WHERE a.student_id = $1 ORDER BY s.starts_at, a.id",
+      "WHERE a.student_id = $1 ORDER BY COALESCE(a.booked_starts_at, s.starts_at), a.id",
     [studentId],
   );
   return rows;

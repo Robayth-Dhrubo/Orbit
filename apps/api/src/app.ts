@@ -110,7 +110,20 @@ export function createOrbitApp(pool: Pool, jwtSecret: string) {
         status = 415; code = "UNSUPPORTED_MEDIA_TYPE"; message = "Unsupported JSON charset or encoding.";
       }
     }
-    if (status === 500) console.error(`[${correlationId}] Unhandled API error`, error);
+    if (status === 500) {
+      const errorName = error instanceof Error ? error.name : "UnknownError";
+      const errorCode = typeof error === "object" && error !== null && "code" in error && typeof error.code === "string"
+        ? error.code
+        : undefined;
+      console.error(JSON.stringify({
+        timestamp: new Date().toISOString(),
+        level: "error",
+        event: "unhandled_api_error",
+        correlationId,
+        errorName,
+        ...(errorCode ? { errorCode } : {}),
+      }));
+    }
     response.status(status).json({ error: { code, message, correlationId } });
   };
   app.use(errorHandler);

@@ -2,7 +2,7 @@ import MyAppointments from './MyAppointments';
 import TutorBrowser from './TutorBrowser';
 import TutorDashboard from './TutorDashboard';
 
-import { useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 
 import {
   login,
@@ -14,6 +14,42 @@ import {
 
 type Mode = 'login' | 'register';
 type StudentView = 'browse' | 'appointments';
+
+const SESSION_STORAGE_KEY = 'orbit.session.v1';
+
+function isTokenExpired(token: string): boolean {
+  try {
+    const payloadPart = token.split('.')[1];
+    if (!payloadPart) return true;
+    const base64 = payloadPart.replace(/-/g, '+').replace(/_/g, '/');
+    const decoded = JSON.parse(atob(base64)) as { exp?: unknown };
+    return typeof decoded.exp !== 'number' || decoded.exp * 1000 <= Date.now();
+  } catch {
+    return true;
+  }
+}
+
+function loadStoredSession(): AuthSession | null {
+  try {
+    const raw = window.sessionStorage.getItem(SESSION_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<AuthSession>;
+    if (
+      typeof parsed.token !== 'string' ||
+      !parsed.user ||
+      typeof parsed.user.id !== 'string' ||
+      typeof parsed.user.email !== 'string' ||
+      (parsed.user.role !== 'student' && parsed.user.role !== 'tutor') ||
+      isTokenExpired(parsed.token)
+    ) {
+      window.sessionStorage.removeItem(SESSION_STORAGE_KEY);
+      return null;
+    }
+    return parsed as AuthSession;
+  } catch {
+    return null;
+  }
+}
 
 function Brand() {
   return (
@@ -33,7 +69,22 @@ export default function App() {
   const [displayName, setDisplayName] = useState('');
 
   const [session, setSession] =
-    useState<AuthSession | null>(null);
+    useState<AuthSession | null>(() => loadStoredSession());
+
+  useEffect(() => {
+    try {
+      if (session) {
+        window.sessionStorage.setItem(
+          SESSION_STORAGE_KEY,
+          JSON.stringify(session)
+        );
+      } else {
+        window.sessionStorage.removeItem(SESSION_STORAGE_KEY);
+      }
+    } catch {
+      // Ignore storage quota or privacy-mode errors; in-memory state still works.
+    }
+  }, [session]);
 
   const [studentView, setStudentView] =
     useState<StudentView>('browse');
