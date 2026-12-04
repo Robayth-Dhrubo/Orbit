@@ -4,13 +4,13 @@ ORBIT is a student-built tutoring appointment platform created for **SOEN 387, F
 
 ## Features
 
-- Student and tutor registration and sign-in with role-based access.
+- Student and tutor registration and sign-in with role-based access and tab-scoped session persistence.
 - Tutor directory, availability timetable, and booking flow.
 - Atomic, idempotent booking: simultaneous requests cannot confirm two students for one slot.
-- Student appointment history with tutor and time details.
+- Student appointment history preserving originally booked tutor and session times even if a cancelled slot is later rescheduled.
 - Tutor controls to publish, edit, and cancel slots, and view their booked sessions.
-- Transactional email notifications for bookings and cancellations, with retries and a local Mailpit inbox.
-- OpenAPI contract, health/readiness endpoints, migrations, and Docker Compose setup.
+- Transactional email notifications for bookings and cancellations, with bounded retries, a local Mailpit inbox, and an operator CLI to inspect and requeue permanently failed emails.
+- OpenAPI 0.3.0 contract, health/readiness endpoints, four ordered checksummed migrations, structured logs, and Docker Compose setup.
 
 ## Run locally
 
@@ -53,7 +53,14 @@ export TEST_DATABASE_URL='postgresql://USER:PASSWORD@127.0.0.1:5432/orbit_test'
 npm run test:phase2
 ```
 
-The suite checks TypeScript, OpenAPI, service and HTTP behavior, authentication, contract compatibility, migrations, database constraints, tutor-slot operations, notifications, integration flows, and concurrent booking. `npm run test:race` runs the 20-request booking race independently. See the [demonstration guide](docs/demo.md) for a repeatable booking and concurrency walkthrough.
+The suite checks TypeScript, OpenAPI, service and HTTP behavior, authentication, contract compatibility, migrations (`001`–`004`), database constraints, tutor-slot operations, notifications and failed-email recovery, integration flows, and concurrent booking. `npm run test:race` runs the 20-request booking race independently. GitHub Actions also runs the React frontend lint/build and a four-container Compose smoke test that verifies Mailpit email delivery across restarts.
+
+To inspect or safely requeue permanently failed email jobs (preserving the original `Message-ID`):
+
+```sh
+docker compose exec api npm run emails:recover -- --list
+docker compose exec api npm run emails:recover -- --requeue <OUTBOX_UUID>
+```
 
 ## API overview
 
@@ -89,7 +96,13 @@ Express routes and services
 PostgreSQL ── notification_outbox ──> email worker ── SMTP ──> Mailpit
 ```
 
-The booking service and tutor slot cancellation share the same PostgreSQL row lock. Email jobs are written in the booking transaction and delivered afterward by the worker, so SMTP outages do not block bookings. Delivery retries use bounded exponential backoff; jobs that exhaust their attempts remain visible in the outbox for review.
+The booking service and tutor slot cancellation share the same PostgreSQL row lock. Email jobs are written in the booking transaction and delivered afterward by the worker, so SMTP outages do not block bookings. Delivery retries use bounded exponential backoff (up to 6 total failed attempts by default); jobs that exhaust their attempts are marked `failed` for human inspection and safe re-queuing via `npm run emails:recover`.
+
+### Known limitations
+
+- Docker Compose and Mailpit provide a local demonstration environment rather than public HTTPS hosting or a commercial SMTP provider.
+- SMTP provides at-least-once delivery: reusing a deterministic `Message-ID` helps downstream deduplication, but a crash between SMTP acceptance and updating `status = 'sent'` can still resend a message.
+- `/ready` checks PostgreSQL connectivity and required migrations (`001`–`004`), intentionally decoupled from SMTP/worker availability so bookings succeed during email outages.
 
 ## Project structure
 

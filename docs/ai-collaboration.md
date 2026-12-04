@@ -44,6 +44,26 @@ The operative requirement source for this run was the repository issues. No orig
 
 AI-generated changes were reviewed and exercised where recorded. This log does not itself certify passing tests or a delivered classroom presentation. Every teammate remains responsible for understanding and explaining the submitted code.
 
+### Robayth — Phase 3 learning, project management, and hardening (December 2026)
+
+In Phase 3, I used AI assistants (ChatGPT, Codex, and GitHub Copilot) mainly as a learning partner, code reviewer, and project-management helper rather than letting them blindly generate code for me. Whenever I was unsure about a design choice—such as backward-compatible OpenAPI evolution, PostgreSQL row locking, or SMTP failure semantics—I asked AI to explain the trade-offs and point out edge cases, then tested and decided what actually belonged in ORBIT.
+
+#### 1. Project management and scoping GitHub issues (#22, #25, #27, #28, #37)
+- **How I used AI:** With four teammates working on migrations, the email worker, tutor slot APIs, and the React UI at the same time, I used AI to help break the Phase 3 rubric into clear GitHub issues, acceptance criteria, dependency order, and PR review checklists so our branches would integrate cleanly.
+- **What I changed and why:** Early issue drafts tried to mix database migrations, email sending, and UI tasks into overlapping issues and treated Railway cloud hosting as mandatory. I split the work along strict layer boundaries (Azmain on Migration 003 and Compose, Yousef on the outbox worker, Mehjabin on the frontend, and myself on auth, tutor endpoints, integration, and release), and explicitly marked Railway as an optional bonus so billing limits would not risk the core Docker submission.
+
+#### 2. Learning backward-compatible contract design (`0.2.0` → `0.3.0`) and tutor slot locking
+- **How I used AI:** Before adding `GET /tutors/me/appointments`, `PATCH /tutors/{tutorId}/slots/{slotId}`, and `DELETE /tutors/{tutorId}/slots/{slotId}`, I talked through OpenAPI compatibility rules and concurrency hazards with AI to understand how a tutor cancelling a slot could race against a student booking that same slot.
+- **What I verified and adjusted:** Instead of relying on route-level checks or separate queries, I made sure role and profile ownership checks stay inside `team-api/services/tutors.service.ts` while `tutors/service.ts` acquires the exact same `SELECT ... FOR UPDATE` row lock that Yousef's booking service uses. I kept `user.tutorProfileId` and appointment `startTime`/`endTime`/`tutorDisplayName` strictly optional so `0.2.0` clients keep working, and verified everything with HTTP contract tests and a 20-round book-vs-cancel race test.
+
+#### 3. Catching subtle layering and data-integrity edge cases during final review
+- **How I used AI:** Before code freeze, I walked through the codebase and course rubric with AI to audit where our implementation still had small gaps or architectural rough edges.
+- **What I changed and why:** The review highlighted three concrete improvements I wanted to understand and fix properly: (1) extracting validation, bcrypt, JWT verification, and DB role checks out of `auth/auth.ts` into a dedicated `auth/service.ts` so HTTP handlers only translate requests/responses; (2) adding Migration `004_preserve_appointment_slot_times.sql` so a student's cancelled appointment history keeps its originally booked window even if the tutor later reschedules that unbooked slot; and (3) re-checking a rescheduled slot's proposed `startTime` against PostgreSQL's `clock_timestamp()` after acquiring the slot lock, plus sanitizing `500` error logs into structured JSON without dumping raw error objects.
+
+#### 4. Operator recovery for permanently failed emails and honest SMTP limits
+- **How I used AI:** I asked AI to help me evaluate whether marking an outbox row `failed` after 6 attempts was enough for the specification's "defined action when the foreign call ultimately fails" requirement, and how SMTP retries behave under crash scenarios.
+- **What I built and why:** Learning why standard SMTP can only provide *at-least-once* delivery (if a worker crashes between SMTP acceptance and `markSent`) made me document that limitation honestly instead of claiming exactly-once delivery. I added `listFailedNotifications`, `requeueFailedNotification`, and the `npm run emails:recover` operator CLI (`--list` / `--requeue <id>`), which resets a failed row in place so its UUID—and therefore its original `Message-ID: <id@orbit.local>`—is preserved, backed by a regression test in `test/notifications.test.ts` and expanded GitHub Actions CI covering both the frontend build and four-container worker delivery.
+
 ## Azmain — AI Collaboration Record (Phase 2 and Phase 3)
 
 For both Phase 2 and Phase 3 of ORBIT, I worked with ChatGPT to develop, review, test, and document my assigned parts of the project. My main responsibilities involved the PostgreSQL database, migrations, repositories, transaction support, and deployment configuration.

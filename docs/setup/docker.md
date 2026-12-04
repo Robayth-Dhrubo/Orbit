@@ -13,11 +13,11 @@ Mailpit is pinned to [`axllent/mailpit:v1.34.1`](https://hub.docker.com/r/axllen
 
 ## Health checks and migrations
 
-- Startup applies `001_initial.sql`, `002_booking_payload_bounds.sql` and `003_phase3_notifications.sql` in order. Applied migrations are skipped on later starts.
-- Migration checksums are immutable. Do **not** edit migration 001 or 002.
-- Migration 003 adds cancelled-slot tracking and the durable `notification_outbox`. Its overlap constraint ignores cancelled slots but still rejects overlapping active slots.
+- Startup applies `001_initial.sql`, `002_booking_payload_bounds.sql`, `003_phase3_notifications.sql`, and `004_preserve_appointment_slot_times.sql` in order. Applied migrations are skipped on later starts.
+- Migration checksums are immutable. Do **not** edit applied migration files.
+- Migration 003 adds cancelled-slot tracking and the durable `notification_outbox`; Migration 004 snapshots booked slot times onto `appointments` so cancelled appointment history preserves original dates if an unbooked slot is later rescheduled.
 - `GET /health` is *liveness*: it only means Express is running.
-- `GET /ready` is *readiness*: it returns 200 when PostgreSQL is reachable and the required schema is installed, including migration 003 and the outbox; otherwise 503 without disclosing credentials.
+- `GET /ready` is *readiness*: it returns 200 when PostgreSQL is reachable and the required schema is installed, including migrations 001–004; otherwise 503 without disclosing credentials.
 - Both API and worker run with `NODE_ENV=production`. The Docker image installs its locked dependencies during the build, including the TypeScript runner needed at runtime.
 
 ## Run the services locally
@@ -110,7 +110,12 @@ This needs Task 2's booking/outbox/worker code and the full stack running.
    docker compose start mailpit
    ```
 
-5. Wait for the scheduled retry, refresh http://127.0.0.1:8025 and rerun the query. The row should become `sent`. Recovery is not necessarily immediate because retries use backoff. Rows already marked `failed` have exhausted their attempts and are not automatically retried; use a new booking for a new demo.
+5. Wait for the scheduled retry, refresh http://127.0.0.1:8025 and rerun the query. The row should become `sent`. Recovery is not necessarily immediate because retries use backoff. Rows already marked `failed` (after 6 total failed attempts by default) are not automatically retried; inspect and safely requeue them while preserving their original `Message-ID` using:
+
+   ```sh
+   docker compose exec api npm run emails:recover -- --list
+   docker compose exec api npm run emails:recover -- --requeue <OUTBOX_UUID>
+   ```
 
 The worker intentionally has **no `depends_on: mailpit`** setting. A Mailpit outage is a recoverable delivery failure, not a reason to stop accepting bookings or stop the worker.
 
